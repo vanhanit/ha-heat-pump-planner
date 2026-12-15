@@ -154,7 +154,7 @@
         "name": "Lägsta temperatur"
       },
       "upper_margin": {
-        "name": "Övre gräns (+°C över mål)"
+        "name": "Övre marginal"
       },
       "comfort_weight": {
         "name": "Komfortvikt"

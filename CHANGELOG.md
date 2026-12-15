@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Weekdays in the plan text in the user's language; times today without a weekday.
+- "Upper limit" renamed "Upper margin" (Övre marginal).
+
 ## 0.1.0
 
 First release: replaces the "Smart värme" YAML package.

@@ -97,8 +97,20 @@ def text(key: str, language: str, **values: Any) -> str:
     return _texts(language)[key].format(**values)
 
 
-def _when(moment: datetime, tz: tzinfo) -> str:
-    return moment.astimezone(tz).strftime("%a %H:%M")
+WEEKDAYS: Final = {
+    "sv": ("mån", "tis", "ons", "tor", "fre", "lör", "sön"),
+    "en": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+}
+
+
+def _when(moment: datetime, tz: tzinfo, language: str, ref: datetime) -> str:
+    """``HH:MM`` today, else the weekday and ``HH:MM``, in the language."""
+    local = moment.astimezone(tz)
+    clock = local.strftime("%H:%M")
+    if local.date() == ref.astimezone(tz).date():
+        return clock
+    days = WEEKDAYS.get(language.split("-", maxsplit=1)[0].lower(), WEEKDAYS["en"])
+    return f"{days[local.weekday()]} {clock}"
 
 
 def plan_text(plan: Plan, language: str, tz: tzinfo) -> str:
@@ -117,9 +129,13 @@ def plan_text(plan: Plan, language: str, tz: tzinfo) -> str:
                 t["text_plan_floor"] if mode is Mode.FLOOR else t["text_plan_hold"]
             ).format(aim=aim)
         if plan.next_stop:
-            text += t["text_plan_pause"].format(when=_when(plan.next_stop, tz))
+            text += t["text_plan_pause"].format(
+                when=_when(plan.next_stop, tz, language, plan.steps[0].start)
+            )
     elif plan.next_start:
-        text = t["text_plan_off"].format(when=_when(plan.next_start, tz), low=low)
+        text = t["text_plan_off"].format(
+            when=_when(plan.next_start, tz, language, plan.steps[0].start), low=low
+        )
     else:
         text = t["text_plan_idle"].format(hours=len(plan.steps), low=low)
     if plan.infeasible:

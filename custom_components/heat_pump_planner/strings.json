@@ -154,7 +154,7 @@
         "name": "Minimum temperature"
       },
       "upper_margin": {
-        "name": "Upper limit (+°C over target)"
+        "name": "Upper margin"
       },
       "comfort_weight": {
         "name": "Comfort weight"

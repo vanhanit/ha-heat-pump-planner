@@ -145,8 +145,20 @@ def test_texts() -> None:
     ]
     limits = Limits(8, 17, 19, 15)
     result = make_plan(hours, 16.5, 16.5, DEFAULT_PARAMS, limits, Machine())
-    assert plan_text(result, "sv", HEL).startswith("Av – nästa värme Tue 15:00")
+    assert plan_text(result, "sv", HEL).startswith("Av – nästa värme 15:00")
     on = make_plan(hours[3:], 15, 15, DEFAULT_PARAMS, limits, Machine())
     assert plan_text(on, "en", HEL).startswith(("Holding", "Storing"))
     empty = make_plan([], 15, 15, DEFAULT_PARAMS, limits, Machine())
     assert plan_text(empty, "sv", HEL) == "Ingen plan – saknar priser"
+
+
+def test_later_days_are_named_in_the_language() -> None:
+    from datetime import UTC, datetime
+
+    from custom_components.heat_pump_planner.domain.messages import _when
+
+    ref = datetime(2026, 12, 15, 10, tzinfo=UTC)
+    friday = datetime(2026, 12, 18, 3, tzinfo=UTC)
+    assert _when(friday, HEL, "sv", ref) == "fre 05:00"
+    assert _when(friday, HEL, "en", ref) == "Fri 05:00"
+    assert _when(ref, HEL, "sv", ref) == "12:00"

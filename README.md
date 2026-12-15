@@ -99,7 +99,7 @@ Names are translated (Swedish in brackets).
 | Target temperature (Måltemperatur) | The temperature to keep. |
 | Comfort temperature (Komforttemperatur) | For comfort mode and before a planned arrival. |
 | Minimum temperature (Lägsta temperatur) | Never below this, whatever the price. |
-| Upper limit (Övre gräns) | How far above the target heat may be stored. |
+| Upper margin (Övre marginal) | How many degrees above the target heat may be stored. |
 | Comfort weight (Komfortvikt) | How much a degree under the target costs in the plan; 0 = only the minimum counts. |
 | Max indoor humidity (Max luftfuktighet inne) | For humidity protection. |
 | Planned arrival (Planerad ankomst) | Preheats to the comfort temperature before it. |
