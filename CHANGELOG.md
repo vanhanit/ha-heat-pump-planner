@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- The last value of the indoor, outdoor and humidity sensors is kept, also across restarts, and used while a sensor is unknown, for at most 90 minutes (option). The *Decision* sensor lists such sensors in `remembered_sensors`.
+
 ## 0.1.2
 
 - Plans as soon as the indoor or price sensor reports after a restart, and when tomorrow's prices arrive, instead of waiting for the next minute or the 15-minute plan.

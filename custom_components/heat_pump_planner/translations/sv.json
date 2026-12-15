@@ -78,7 +78,8 @@
           "ac_sensor_offset": "Värmepumpens sensorskillnad",
           "preheat_hours": "Förvärmning",
           "cop_scale": "COP-faktor",
-          "post_run_minutes": "Efterblåsning"
+          "post_run_minutes": "Efterblåsning",
+          "sensor_max_age_minutes": "Längsta tid för senaste värde"
         },
         "data_description": {
           "notify_service": "T.ex. notify.mobile_app_telefon. Tom: inga notiser.",
@@ -89,7 +90,8 @@
           "ac_sensor_offset": "Hur mycket varmare värmepumpens egen sensor visar än rummet när den värmer.",
           "preheat_hours": "Timmar före planerad ankomst att värma till komforttemperaturen.",
           "cop_scale": "Skalar COP-kurvan (1 = Panasonic HZ9RKE).",
-          "post_run_minutes": "Minuter med bara fläkt efter stopp, om värmepumpen har fläktläge."
+          "post_run_minutes": "Minuter med bara fläkt efter stopp, om värmepumpen har fläktläge.",
+          "sensor_max_age_minutes": "En sensor som slutar rapportera, eller är okänd efter en omstart, läses som sitt senaste värde så här länge."
         }
       }
     }

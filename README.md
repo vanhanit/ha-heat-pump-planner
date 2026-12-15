@@ -130,6 +130,7 @@ ready for ApexCharts card `data_generator`s.
 | Preheating | 4 h | Before a planned arrival. |
 | COP factor | 1.0 | |
 | Post-run fan | 5 min | Fan only after a stop, if the heat pump has a fan mode. |
+| Longest time to use a last value | 90 min | Battery sensors report seldom and are unknown after a restart until they report; their last value (kept across restarts) is used this long. The *Decision* sensor lists such sensors in `remembered_sensors`. |
 
 ## Development
 

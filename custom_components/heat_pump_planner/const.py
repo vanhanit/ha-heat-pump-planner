@@ -44,6 +44,7 @@ CONF_AC_OFFSET: Final = "ac_sensor_offset"
 CONF_PREHEAT_HOURS: Final = "preheat_hours"
 CONF_COP_SCALE: Final = "cop_scale"
 CONF_POST_RUN: Final = "post_run_minutes"
+CONF_SENSOR_MAX_AGE: Final = "sensor_max_age_minutes"
 
 DEFAULT_OPTIONS: Final[dict[str, float | str]] = {
     CONF_NOTIFY: "",
@@ -57,6 +58,7 @@ DEFAULT_OPTIONS: Final[dict[str, float | str]] = {
     CONF_PREHEAT_HOURS: 4,
     CONF_COP_SCALE: 1.0,
     CONF_POST_RUN: 5,
+    CONF_SENSOR_MAX_AGE: 90,
 }
 
 # Settings changed with the integration's own entities

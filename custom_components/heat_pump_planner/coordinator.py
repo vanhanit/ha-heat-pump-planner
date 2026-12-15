@@ -46,6 +46,7 @@ from .const import (
     CONF_POWER,
     CONF_PREHEAT_HOURS,
     CONF_PRICE,
+    CONF_SENSOR_MAX_AGE,
     CONF_START_LOSS,
     CONF_WEATHER,
     DEFAULT_OPTIONS,
@@ -126,6 +127,7 @@ class Snapshot:
     heat_price: float | None  # EUR per kWh of heat now
     running: bool
     observing: bool
+    remembered: tuple[str, ...] = ()  # sensors shown by their last value
 
 
 def _number(hass: HomeAssistant, entity_id: str | None) -> float | None:
@@ -177,6 +179,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self._low_since: datetime | None = None
         self._action: asyncio.Task[None] | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
+        self._remembered: list[str] = []
 
     # --- settings ----------------------------------------------------------
 
@@ -302,8 +305,9 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         hass = self.hass
         memory = self.store.memory
         s = self.settings
-        indoor = _number(hass, self.conf[CONF_INDOOR])
-        outdoor_raw = _number(hass, self.conf.get(CONF_OUTDOOR))
+        self._remembered = []
+        indoor = self._reading(self.conf[CONF_INDOOR], now)
+        outdoor_raw = self._reading(self.conf.get(CONF_OUTDOOR), now)
         weather_state = (
             hass.states.get(self.conf[CONF_WEATHER])
             if self.conf.get(CONF_WEATHER)
@@ -413,12 +417,38 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             heat_price=None if price is None or not cop else price / cop,
             running=running,
             observing=observing,
+            remembered=tuple(self._remembered),
         )
 
     # --- pieces ----------------------------------------------------------------
 
+    def _reading(self, entity_id: str | None, now: datetime) -> float | None:
+        """Return the sensor's value, or its last value while not too old.
+
+        Battery sensors report seldom, and after a restart they are unknown
+        until they report again. Their last value is kept (also across
+        restarts) and used until it is older than the maximum age.
+        """
+        if not entity_id:
+            return None
+        readings = self.store.memory.readings
+        value = _number(self.hass, entity_id)
+        if value is not None:
+            state = self.hass.states.get(entity_id)
+            at = state.last_reported if state is not None else now
+            if readings.get(entity_id) != (value, at):
+                readings[entity_id] = (value, at)
+                self.store.save()
+            return value
+        last = readings.get(entity_id)
+        max_age = timedelta(minutes=float(self.conf[CONF_SENSOR_MAX_AGE]))
+        if last is None or now - last[1] > max_age:
+            return None
+        self._remembered.append(entity_id)
+        return last[0]
+
     def _humidity_floor(self, indoor: float | None) -> float | None:
-        humidity = _number(self.hass, self.conf.get(CONF_INDOOR_HUMIDITY))
+        humidity = self._reading(self.conf.get(CONF_INDOOR_HUMIDITY), dt_util.utcnow())
         if indoor is None or humidity is None or not 0 < humidity <= 100:
             return None
         return humidity_floor(

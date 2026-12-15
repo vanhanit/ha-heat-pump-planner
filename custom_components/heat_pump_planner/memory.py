@@ -24,6 +24,19 @@ def _time(value: Any) -> datetime | None:
     return None
 
 
+def _readings(value: Any) -> dict[str, tuple[float, datetime]]:
+    result: dict[str, tuple[float, datetime]] = {}
+    if not isinstance(value, dict):
+        return result
+    for entity, item in value.items():
+        if not isinstance(item, list) or len(item) != 2:
+            continue
+        number, at = item[0], _time(item[1])
+        if isinstance(number, int | float) and at is not None:
+            result[str(entity)] = (float(number), at)
+    return result
+
+
 @dataclass(slots=True)
 class FitInfo:
     """When and how well the model was last learned."""
@@ -47,6 +60,8 @@ class Memory:
     last_change: datetime | None = None  # last start or stop
     setpoint_changed: datetime | None = None
     comfort_since: datetime | None = None
+    # last good value of each sensor and when it was reported
+    readings: dict[str, tuple[float, datetime]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-safe dict."""
@@ -68,6 +83,10 @@ class Memory:
             "comfort_since": self.comfort_since.isoformat()
             if self.comfort_since
             else None,
+            "readings": {
+                entity: [value, at.isoformat()]
+                for entity, (value, at) in self.readings.items()
+            },
         }
 
     @classmethod
@@ -98,6 +117,7 @@ class Memory:
             last_change=_time(data.get("last_change")),
             setpoint_changed=_time(data.get("setpoint_changed")),
             comfort_since=_time(data.get("comfort_since")),
+            readings=_readings(data.get("readings")),
         )
 
 

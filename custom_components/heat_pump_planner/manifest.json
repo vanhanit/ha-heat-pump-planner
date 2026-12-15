@@ -10,5 +10,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/vanhanit/ha-heat-pump-planner/issues",
   "requirements": ["numpy>=1.26.0"],
-  "version": "0.1.2"
+  "version": "0.1.3"
 }

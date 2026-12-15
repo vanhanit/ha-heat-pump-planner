@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
@@ -199,3 +200,29 @@ async def test_plans_as_soon_as_the_indoor_sensor_reports(
     hass.states.async_set("sensor.loft_temperature", "12.3")
     await hass.async_block_till_done()
     assert hass.states.get(plan).state != "unknown"
+
+
+async def test_last_value_is_used_until_it_is_too_old(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: Any
+) -> None:
+    """A battery sensor is unknown after a restart until it reports."""
+    set_house(hass, indoor=12.3)
+    await setup_entry(hass, entry)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    freezer.tick(timedelta(minutes=30))
+    hass.states.async_set("sensor.loft_temperature", "unknown")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    decision = hass.states.get(entity_id(hass, entry, "sensor", "decision"))
+    assert decision.attributes["remembered_sensors"] == ["sensor.loft_temperature"]
+    assert hass.states.get(entity_id(hass, entry, "sensor", "plan")).state != (
+        "unknown"
+    )
+
+    freezer.tick(timedelta(minutes=61))  # 91 min: older than the 90 allowed
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    decision = hass.states.get(entity_id(hass, entry, "sensor", "decision"))
+    assert decision.attributes["remembered_sensors"] == []
+    assert decision.attributes["reason"] == "sensor_error"

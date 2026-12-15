@@ -82,6 +82,7 @@ def _decision_attrs(c: PlannerCoordinator, d: Snapshot) -> dict[str, Any]:
         "upper_limit": round(d.band.upper, 1),
         "observing": d.observing,
         "running": d.running,
+        "remembered_sensors": list(d.remembered),
     }
 
 

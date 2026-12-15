@@ -36,6 +36,7 @@ from .const import (
     CONF_POWER,
     CONF_PREHEAT_HOURS,
     CONF_PRICE,
+    CONF_SENSOR_MAX_AGE,
     CONF_START_LOSS,
     CONF_WEATHER,
     DEFAULT_OPTIONS,
@@ -106,6 +107,7 @@ OPTION_SELECTORS: dict[str, Any] = {
     CONF_PREHEAT_HOURS: _box(0, 24, 1, "h"),
     CONF_COP_SCALE: _box(0.3, 2, 0.05),
     CONF_POST_RUN: _box(0, 30, 1, "min"),
+    CONF_SENSOR_MAX_AGE: _box(0, 720, 15, "min"),
 }
 
 
