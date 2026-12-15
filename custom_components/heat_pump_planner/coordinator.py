@@ -395,7 +395,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             plan=p_text,
             observing=observing,
         )
-        if not observing:
+        if not observing and self.controller.known:
             self._act(now, decision, setpoint, running, since, d_text)
 
         cop = self.cop(outdoor) if outdoor is not None else None

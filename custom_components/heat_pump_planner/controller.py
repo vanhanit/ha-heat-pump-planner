@@ -12,7 +12,7 @@ from collections.abc import Mapping
 import logging
 from typing import Any, Final
 
-from homeassistant.const import STATE_ON
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
@@ -123,6 +123,21 @@ class HeatPumpController:
     def stale_heat(self) -> bool:
         """Heat mode shown although the socket is off."""
         return self._is(self.climate, "heat") and not self.plug_on
+
+    @property
+    def known(self) -> bool:
+        """Whether the heat pump's and the socket's states are known.
+
+        Right after a restart they are unknown for a while; acting then
+        would treat a running heat pump as stopped.
+        """
+        for entity_id in (self.climate, self.plug):
+            if entity_id is None:
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                return False
+        return True
 
     def climate_attr(self, name: str) -> Any:
         """Return an attribute of the heat pump."""

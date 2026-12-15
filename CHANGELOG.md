@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- No commands while the heat pump's or the socket's state is unknown (right after a restart), so a running heat pump is never taken for a stopped one.
+
 ## 0.1.5
 
 - *Heat by plan* is unknown, not off, while there is no plan yet (after a restart, before the indoor temperature is known). It looked like a short pause in the history.

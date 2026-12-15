@@ -1,6 +1,6 @@
 [project]
 name = "ha-heat-pump-planner"
-version = "0.1.5"
+version = "0.1.6"
 description = "Home Assistant integration: runs an air-to-air heat pump in the cheapest hours, planned days ahead from spot prices, price forecast, weather and a learned heat model of the building."
 requires-python = ">=3.13"
 license = "MIT"

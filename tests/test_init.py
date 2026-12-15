@@ -241,3 +241,15 @@ async def test_plan_rows_for_charts(
     assert first[4] == 5.0  # c/kWh
     assert first[7] == -5.0  # outdoor
     assert first[9] >= 0  # electricity kWh
+
+
+async def test_no_commands_while_the_heat_pump_is_unknown(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """After a restart the heat pump's state loads later than the planner."""
+    set_house(hass, indoor=6.0, power=600.0)
+    hass.states.async_set("climate.garage_ac", "unavailable")
+    await setup_entry(hass, entry)
+    calls = mock_services(hass)
+    await turn_on_control(hass, entry)
+    assert not any(calls.values())
