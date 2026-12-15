@@ -1,0 +1,150 @@
+# Heat Pump Planner
+
+A Home Assistant integration that runs an air-to-air heat pump in the
+cheapest hours. It plans up to a week ahead from spot prices, a price
+forecast, the weather forecast and a heat model of the building that it
+learns from your own history.
+
+It was written for a garage heated by a Panasonic air-to-air heat pump on a
+smart plug, but works for any building with one heat pump that Home Assistant
+can switch.
+
+## What it does
+
+Every minute it:
+
+1. **Reads the house**: indoor temperature and humidity, outdoor temperature
+   (corrected when sun shines on the sensor), the heat pump's power draw, the
+   door, and the electricity prices.
+2. **Plans** (every 15 minutes, or at once when something changes): for each
+   coming hour it chooses between *off*, *hold* (keep the target), *store*
+   (heat above the target to coast through expensive hours later) and
+   *floor* (only keep the minimum). It finds the plan with the lowest cost of
+   electricity plus a cost for every degree below the target.
+3. **Decides** with a few plain rules that have the last word over the plan:
+   the minimum temperature, the humidity guard, an open door, comfort mode,
+   minimum run time and pause, and sun heating.
+4. **Acts**, only when *Control* is on: socket on, heat mode, setpoint; checks
+   with the power meter that the heat pump really started (two attempts,
+   then turns everything off and notifies you); stops it and cuts its standby
+   power when it is not needed.
+
+Turn *Control* off and it only observes: the *Decision* sensor says what it
+would do and why, so you can compare before you let it switch anything.
+
+### The heat model
+
+A building stores heat in two places: the air, which warms and cools in
+minutes, and the structure (walls, floor, things inside), which takes many
+hours. The planner uses a two-node model of these, with four numbers: the
+heat capacity of the air and of the structure, the heat loss to the outdoors
+and the coupling between air and structure.
+
+Every night at 03:17 (and two minutes after setup the first time) it fits
+these numbers to the last 10 days of 5-minute recorder statistics of indoor
+and outdoor temperature and the heat pump's power. A fit is used only when it
+predicts the measured indoor temperature well (within 1.2 °C RMS) and better
+than the old one. The *Heat loss* sensor shows the model and how well it fits.
+
+The heat pump's efficiency (COP) follows a curve over the outdoor
+temperature, by default that of a Panasonic HZ9RKE; scale it with the *COP
+factor* option for other models. Running at low output is a bit more
+efficient, and every start costs energy: both are part of the plan.
+
+### Prices and the price forecast
+
+Any sensor with the attributes of the Nord Pool custom integration works
+(`raw_today`, `raw_tomorrow` with `start`, `end`, `value`). With the price
+sensor of [Electricity Cost Tracker](https://github.com/vanhanit/ha-electricity-cost)
+the sensor also carries a `forecast` list for Finland, so the plan reaches
+days past the published prices. Predicted prices never replace published
+ones, and their peaks and dips are damped by a quarter since predictions
+tend to overshoot.
+
+## Installation
+
+1. HACS → Custom repositories → add `https://github.com/vanhanit/ha-heat-pump-planner`
+   as an *Integration*, then install **Heat Pump Planner** and restart.
+2. Settings → Devices & services → Add integration → **Heat Pump Planner**.
+3. Pick the entities:
+
+   | Field | Needed | What |
+   |---|---|---|
+   | Heat pump | yes | The climate entity. |
+   | Power sensor | yes | Power the heat pump draws (W or kW), e.g. from its smart plug. |
+   | Indoor temperature | yes | A sensor in the room, out of the heat pump's air stream. |
+   | Electricity price | yes | A Nord Pool style price sensor. |
+   | Socket | no | Smart plug; turned off when idle to save standby power. |
+   | Room fan | no | Turned on while heating. |
+   | Indoor humidity | no | For the humidity guard. |
+   | Outdoor temperature | no | Needed to learn the heat model. |
+   | Weather | no | Forecast of the outdoor temperature. |
+   | Door | no | Heating stops when open for 5 minutes. |
+
+4. It starts **observing**. Watch the *Decision* and *Plan* sensors for a day,
+   then turn on *Control*.
+
+The entities can be changed later with *Reconfigure*; timings and the heat
+pump's limits under *Configure*.
+
+## Entities
+
+Names are translated (Swedish in brackets).
+
+| Entity | |
+|---|---|
+| Control (Styrning) | On: switches the heat pump. Off: only observes. |
+| Comfort mode (Komfortläge) | Heat to the comfort temperature now; turns itself off after 12 h. |
+| Humidity protection (Fuktskydd) | Keep the room warm enough that humidity stays under the maximum. |
+| Target temperature (Måltemperatur) | The temperature to keep. |
+| Comfort temperature (Komforttemperatur) | For comfort mode and before a planned arrival. |
+| Minimum temperature (Lägsta temperatur) | Never below this, whatever the price. |
+| Upper limit (Övre gräns) | How far above the target heat may be stored. |
+| Comfort weight (Komfortvikt) | How much a degree under the target costs in the plan; 0 = only the minimum counts. |
+| Max indoor humidity (Max luftfuktighet inne) | For humidity protection. |
+| Planned arrival (Planerad ankomst) | Preheats to the comfort temperature before it. |
+| Notifications (Notiser) | Errors only, starts and stops, or everything. |
+| Learn heat model (Lär om värmemodellen) | Fit the model now. |
+| Decision (Beslut) | What it does (or would do) and why. |
+| Plan (Plan) | The plan in words; the attributes hold every hour for charts. |
+| Heat by plan (Värm enligt plan) | Whether the plan heats this hour. |
+| Planned cost 24 h, Structure temperature, Outdoor temperature, Humidity protection temperature, COP, Heat price now, Heat loss, Sun heating | What the planner sees. |
+
+### Charting the plan
+
+The *Plan* sensor's `plan` attribute is a list of
+`[start ms, heating, air °C, structure °C, price c/kWh, mode, predicted]`,
+ready for ApexCharts card `data_generator`s.
+
+## Options
+
+| Option | Default | |
+|---|---|---|
+| Notify service | – | e.g. `notify.mobile_app_phone` |
+| Highest power | 1.8 kW | Electricity at full output. |
+| Lowest output | 30 % | The inverter cannot run below this share of full heat. |
+| Start loss | 20 % | Energy lost per start, as a share of an hour at full power. |
+| Minimum run time / pause | 120 / 30 min | |
+| Lowest setpoint | 16 °C | The heat pump's lowest setpoint in heat mode. |
+| Heat pump sensor offset | 1.0 °C | How much warmer its own sensor reads than the room. |
+| Preheating | 4 h | Before a planned arrival. |
+| COP factor | 1.0 | |
+| Post-run fan | 5 min | Fan only after a stop, if the heat pump has a fan mode. |
+
+## Development
+
+```bash
+pip install -r requirements_test.txt
+```
+
+```bash
+ruff format --check . && ruff check . && mypy custom_components && pytest
+```
+
+The planning logic in `custom_components/heat_pump_planner/domain/` has no
+Home Assistant imports and is tested on its own; the tests under `tests/`
+also set the integration up in a test Home Assistant.
+
+## License
+
+MIT

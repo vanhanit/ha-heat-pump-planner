@@ -1,0 +1,130 @@
+"""What the planner remembers across restarts: settings, model and timings."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+
+from .const import DEFAULT_SETTINGS, DOMAIN, STORAGE_VERSION
+from .domain.thermal import DEFAULT_PARAMS, ThermalParams
+
+SAVE_DELAY = 5
+
+
+def _time(value: Any) -> datetime | None:
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+@dataclass(slots=True)
+class FitInfo:
+    """When and how well the model was last learned."""
+
+    at: datetime | None = None
+    rmse: float | None = None
+    hours: float = 0.0
+    accepted: bool = False
+    message: str = ""
+
+
+@dataclass(slots=True)
+class Memory:
+    """Everything kept between restarts."""
+
+    settings: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_SETTINGS))
+    params: ThermalParams = DEFAULT_PARAMS
+    fit: FitInfo = field(default_factory=FitInfo)
+    mass: float | None = None  # estimated structure temperature
+    mass_at: datetime | None = None
+    last_change: datetime | None = None  # last start or stop
+    setpoint_changed: datetime | None = None
+    comfort_since: datetime | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe dict."""
+        settings = dict(self.settings)
+        if isinstance(settings.get("arrival"), datetime):
+            settings["arrival"] = settings["arrival"].isoformat()
+        fit = asdict(self.fit)
+        fit["at"] = self.fit.at.isoformat() if self.fit.at else None
+        return {
+            "settings": settings,
+            "params": asdict(self.params),
+            "fit": fit,
+            "mass": self.mass,
+            "mass_at": self.mass_at.isoformat() if self.mass_at else None,
+            "last_change": self.last_change.isoformat() if self.last_change else None,
+            "setpoint_changed": self.setpoint_changed.isoformat()
+            if self.setpoint_changed
+            else None,
+            "comfort_since": self.comfort_since.isoformat()
+            if self.comfort_since
+            else None,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Memory:
+        """Read a stored dict; unknown or broken values fall back to defaults."""
+        settings = dict(DEFAULT_SETTINGS)
+        settings.update(data.get("settings") or {})
+        settings["arrival"] = _time(settings.get("arrival"))
+        try:
+            params = ThermalParams(**data["params"])
+        except (KeyError, TypeError, ValueError):
+            params = DEFAULT_PARAMS
+        fit_data = dict(data.get("fit") or {})
+        fit = FitInfo(
+            at=_time(fit_data.get("at")),
+            rmse=fit_data.get("rmse"),
+            hours=float(fit_data.get("hours") or 0.0),
+            accepted=bool(fit_data.get("accepted")),
+            message=str(fit_data.get("message") or ""),
+        )
+        mass = data.get("mass")
+        return cls(
+            settings=settings,
+            params=params,
+            fit=fit,
+            mass=float(mass) if isinstance(mass, int | float) else None,
+            mass_at=_time(data.get("mass_at")),
+            last_change=_time(data.get("last_change")),
+            setpoint_changed=_time(data.get("setpoint_changed")),
+            comfort_since=_time(data.get("comfort_since")),
+        )
+
+
+class MemoryStore:
+    """Load and save the memory of one config entry."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        """Use a store file per entry."""
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}", atomic_writes=True
+        )
+        self.memory = Memory()
+
+    async def async_load(self) -> Memory:
+        """Read the stored memory."""
+        data = await self._store.async_load()
+        self.memory = Memory.from_dict(data) if data else Memory()
+        return self.memory
+
+    def save(self) -> None:
+        """Save soon (several changes become one write)."""
+        self._store.async_delay_save(self.memory.to_dict, SAVE_DELAY)
+
+    async def async_save_now(self) -> None:
+        """Save at once (unload)."""
+        await self._store.async_save(self.memory.to_dict())
+
+    async def async_remove(self) -> None:
+        """Delete the file."""
+        await self._store.async_remove()

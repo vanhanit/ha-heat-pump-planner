@@ -1,0 +1,187 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Värmepump",
+        "description": "Välj värmepumpen och sensorerna den planeras med. Den börjar med att bara bevaka: slå på Styrning när planen ser rätt ut.",
+        "data": {
+          "name": "Namn",
+          "climate": "Värmepump",
+          "power": "Effektsensor",
+          "indoor": "Innetemperatur",
+          "price": "Elpris",
+          "plug": "Uttag",
+          "fan": "Rumsfläkt",
+          "indoor_humidity": "Luftfuktighet inne",
+          "outdoor": "Utetemperatur",
+          "weather": "Väder",
+          "door": "Port/dörr"
+        },
+        "data_description": {
+          "climate": "Luft-luftvärmepumpen (climate-entitet).",
+          "power": "Värmepumpens effekt från uttaget. Används för att se att den verkligen startar och för inlärningen.",
+          "indoor": "En sensor i det uppvärmda rummet, inte i värmepumpens luftström.",
+          "price": "En sensor med Nord Pool-integrationens attribut (raw_today, raw_tomorrow), t.ex. Electricity Cost Trackers prissensor som också har prisprognos.",
+          "plug": "Värmepumpens smarta uttag; bryts i viloläge för att spara standbyström.",
+          "fan": "Fläkt som sprider värmen; på medan det värms.",
+          "indoor_humidity": "För fuktskyddet.",
+          "outdoor": "Behövs för att lära värmemodellen. Sol på sensorn korrigeras med vädertjänsten.",
+          "weather": "Tim- och dygnsprognos för utetemperaturen framåt.",
+          "door": "Värmen stängs av när den varit öppen i 5 minuter."
+        }
+      },
+      "reconfigure": {
+        "title": "Ändra entiteter",
+        "data": {
+          "climate": "Värmepump",
+          "power": "Effektsensor",
+          "indoor": "Innetemperatur",
+          "price": "Elpris",
+          "plug": "Uttag",
+          "fan": "Rumsfläkt",
+          "indoor_humidity": "Luftfuktighet inne",
+          "outdoor": "Utetemperatur",
+          "weather": "Väder",
+          "door": "Port/dörr"
+        },
+        "data_description": {
+          "climate": "Luft-luftvärmepumpen (climate-entitet).",
+          "power": "Värmepumpens effekt från uttaget. Används för att se att den verkligen startar och för inlärningen.",
+          "indoor": "En sensor i det uppvärmda rummet, inte i värmepumpens luftström.",
+          "price": "En sensor med Nord Pool-integrationens attribut (raw_today, raw_tomorrow), t.ex. Electricity Cost Trackers prissensor som också har prisprognos.",
+          "plug": "Värmepumpens smarta uttag; bryts i viloläge för att spara standbyström.",
+          "fan": "Fläkt som sprider värmen; på medan det värms.",
+          "indoor_humidity": "För fuktskyddet.",
+          "outdoor": "Behövs för att lära värmemodellen. Sol på sensorn korrigeras med vädertjänsten.",
+          "weather": "Tim- och dygnsprognos för utetemperaturen framåt.",
+          "door": "Värmen stängs av när den varit öppen i 5 minuter."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Den här värmepumpen är redan inlagd.",
+      "reconfigure_successful": "Entiteterna ändrades."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Värmepumpens beteende",
+        "data": {
+          "notify_service": "Notistjänst",
+          "max_power_kw": "Högsta effekt",
+          "min_output_percent": "Lägsta effekt",
+          "start_loss_percent": "Start/stopp-förlust",
+          "min_run_minutes": "Minsta gångtid",
+          "min_off_minutes": "Minsta vilotid",
+          "ac_min_setpoint": "Lägsta börvärde",
+          "ac_sensor_offset": "Värmepumpens sensorskillnad",
+          "preheat_hours": "Förvärmning",
+          "cop_scale": "COP-faktor",
+          "post_run_minutes": "Efterblåsning"
+        },
+        "data_description": {
+          "notify_service": "T.ex. notify.mobile_app_telefon. Tom: inga notiser.",
+          "max_power_kw": "Elförbrukning vid full effekt (kW).",
+          "min_output_percent": "Andel av full värme som värmepumpen inte kan gå under när den går.",
+          "start_loss_percent": "Energi som går förlorad per start, som andel av en timme på full effekt.",
+          "ac_min_setpoint": "Värmepumpens lägsta börvärde i värmeläge.",
+          "ac_sensor_offset": "Hur mycket varmare värmepumpens egen sensor visar än rummet när den värmer.",
+          "preheat_hours": "Timmar före planerad ankomst att värma till komforttemperaturen.",
+          "cop_scale": "Skalar COP-kurvan (1 = Panasonic HZ9RKE).",
+          "post_run_minutes": "Minuter med bara fläkt efter stopp, om värmepumpen har fläktläge."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "decision": {
+        "name": "Beslut"
+      },
+      "plan": {
+        "name": "Plan"
+      },
+      "planned_cost": {
+        "name": "Planerad kostnad 24 h"
+      },
+      "structure_temperature": {
+        "name": "Stommens temperatur"
+      },
+      "outdoor_temperature": {
+        "name": "Utetemperatur"
+      },
+      "humidity_floor": {
+        "name": "Fuktskyddstemperatur"
+      },
+      "cop": {
+        "name": "COP"
+      },
+      "heat_price": {
+        "name": "Värmepris nu"
+      },
+      "heat_loss": {
+        "name": "Värmeförlust"
+      }
+    },
+    "binary_sensor": {
+      "heat_now": {
+        "name": "Värm enligt plan"
+      },
+      "sun_heating": {
+        "name": "Solvärme"
+      }
+    },
+    "switch": {
+      "control": {
+        "name": "Styrning"
+      },
+      "comfort": {
+        "name": "Komfortläge"
+      },
+      "humidity_guard": {
+        "name": "Fuktskydd"
+      }
+    },
+    "number": {
+      "target": {
+        "name": "Måltemperatur"
+      },
+      "comfort_temperature": {
+        "name": "Komforttemperatur"
+      },
+      "minimum": {
+        "name": "Lägsta temperatur"
+      },
+      "upper_margin": {
+        "name": "Övre gräns (+°C över mål)"
+      },
+      "comfort_weight": {
+        "name": "Komfortvikt"
+      },
+      "max_humidity": {
+        "name": "Max luftfuktighet inne"
+      }
+    },
+    "datetime": {
+      "arrival": {
+        "name": "Planerad ankomst"
+      }
+    },
+    "select": {
+      "notify_level": {
+        "name": "Notiser",
+        "state": {
+          "errors": "Bara fel",
+          "start_stop": "Start och stopp",
+          "all": "Allt"
+        }
+      }
+    },
+    "button": {
+      "learn": {
+        "name": "Lär om värmemodellen"
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "domain": "heat_pump_planner",
+  "name": "Heat Pump Planner",
+  "after_dependencies": ["weather", "sun"],
+  "codeowners": ["@vanhanit"],
+  "config_flow": true,
+  "dependencies": ["recorder"],
+  "documentation": "https://github.com/vanhanit/ha-heat-pump-planner",
+  "integration_type": "device",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/vanhanit/ha-heat-pump-planner/issues",
+  "requirements": ["numpy>=1.26.0"],
+  "version": "0.1.0"
+}

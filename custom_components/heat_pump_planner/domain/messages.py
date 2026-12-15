@@ -38,6 +38,14 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "text_plan_off": "Av – nästa värme {when}, lägst {low}°",
         "text_plan_idle": "Ingen värme behövs de närmaste {hours} h (lägst {low}°)",
         "text_plan_infeasible": " ⚠️ klarar inte lägsta temperaturen",
+        "notify_title": "Smart värme",
+        "notify_on": "🔥 Värme PÅ ({setpoint}°)",
+        "notify_off": "❄️ Värme AV efter {hours} h",
+        "notify_start_failed": (
+            "Värmepumpen startade inte (under {watts} W efter två försök). "
+            "Uttaget bröts – nytt försök efter vilotiden."
+        ),
+        "notify_idle_cut": "Värmepumpens uttag och fläkten bröts (standby).",
     },
     "en": {
         Reason.SENSOR_ERROR: "No indoor temperature – no change",
@@ -68,12 +76,25 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "text_plan_off": "Off – next heat {when}, lowest {low}°",
         "text_plan_idle": "No heat needed for the next {hours} h (lowest {low}°)",
         "text_plan_infeasible": " ⚠️ cannot keep the minimum",
+        "notify_title": "Heat Pump Planner",
+        "notify_on": "🔥 Heat ON ({setpoint}°)",
+        "notify_off": "❄️ Heat OFF after {hours} h",
+        "notify_start_failed": (
+            "The heat pump did not start (under {watts} W after two attempts). "
+            "The socket was turned off; a new attempt follows after the pause."
+        ),
+        "notify_idle_cut": "The heat pump socket and fan were turned off (standby).",
     },
 }
 
 
 def _texts(language: str) -> dict[str, str]:
     return TEXTS.get(language.split("-", maxsplit=1)[0].lower(), TEXTS["en"])
+
+
+def text(key: str, language: str, **values: Any) -> str:
+    """Return a fixed text (notifications), filled with ``values``."""
+    return _texts(language)[key].format(**values)
 
 
 def _when(moment: datetime, tz: tzinfo) -> str:
