@@ -1,0 +1,57 @@
+"""Coefficient of performance: heat out per electricity in, by outdoor temperature.
+
+The default curve is the Panasonic CS/CU-HZ9RKE at full output with 20 °C
+inside, measured at +2 (3.25), −7 (2.77) and −15 °C (2.47) including
+defrosting, smoothed and extended below −15 °C. Running at low output is
+more efficient; ``part_load_factor`` adds up to ``part_load_bonus`` to the
+COP when the heat pump gives only part of its maximum heat.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Final
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+COP_FIRST_TEMP: Final = -35.0
+DEFAULT_COP_CURVE: Final[tuple[float, ...]] = (
+    1.3, 1.36, 1.42, 1.48, 1.54, 1.6, 1.66, 1.72, 1.78, 1.84,
+    1.9, 1.96, 2.02, 2.08, 2.14, 2.2, 2.26, 2.31, 2.37, 2.42,
+    2.47, 2.51, 2.55, 2.59, 2.62, 2.66, 2.69, 2.73, 2.77, 2.81,
+    2.85, 2.89, 2.93, 2.98, 3.03, 3.09, 3.16, 3.25, 3.42, 3.71,
+    4.05, 4.37, 4.6, 4.75, 4.87, 4.98, 5.09, 5.2,
+)  # fmt: skip
+
+
+class CopCurve:
+    """COP by outdoor temperature, one value per °C from −35 °C up."""
+
+    def __init__(
+        self,
+        values: Sequence[float] = DEFAULT_COP_CURVE,
+        first_temp: float = COP_FIRST_TEMP,
+        scale: float = 1.0,
+    ) -> None:
+        """Use ``values`` from ``first_temp``, each multiplied by ``scale``."""
+        if len(values) < 2:
+            raise ValueError("a COP curve needs at least two points")
+        self._temps = first_temp + np.arange(len(values), dtype=float)
+        self._values = np.asarray(values, dtype=float) * scale
+
+    def __call__(self, outdoor: float) -> float:
+        """COP at full output; flat outside the curve."""
+        return float(np.interp(outdoor, self._temps, self._values))
+
+    def many(self, outdoor: ArrayLike) -> NDArray[np.float64]:
+        """COP for several outdoor temperatures."""
+        result = np.interp(np.asarray(outdoor, dtype=float), self._temps, self._values)
+        return np.asarray(result, dtype=float)
+
+
+def part_load_factor(fraction: ArrayLike, bonus: float) -> NDArray[np.float64] | float:
+    """How much better the COP is at ``fraction`` (0–1) of the maximum heat."""
+    share = np.clip(np.asarray(fraction, dtype=float), 0.0, 1.0)
+    result = 1.0 + bonus * (1.0 - share)
+    return float(result) if result.ndim == 0 else result

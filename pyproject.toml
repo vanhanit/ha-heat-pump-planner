@@ -1,0 +1,34 @@
+[project]
+name = "ha-heat-pump-planner"
+version = "0.1.0"
+description = "Home Assistant integration: runs an air-to-air heat pump in the cheapest hours, planned days ahead from spot prices, price forecast, weather and a learned heat model of the building."
+requires-python = ">=3.13"
+license = "MIT"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "PL", "PT", "ASYNC", "D"]
+ignore = ["D203", "D213", "PLR2004", "PLR0913", "PLR0917", "D100", "D103", "D104"]
+allowed-confusables = ["–", "−"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D", "PLC0415"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components"]
+known-third-party = ["homeassistant", "pytest_homeassistant_custom_component"]
+combine-as-imports = true
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+ignore_missing_imports = true
+explicit_package_bases = true

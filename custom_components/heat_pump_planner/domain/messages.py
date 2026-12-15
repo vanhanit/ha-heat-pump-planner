@@ -1,0 +1,130 @@
+"""Short texts for decisions and plans, in Swedish and English."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, tzinfo
+from typing import Any, Final
+
+from .decision import Action, Decision, Reason
+from .planner import Mode, Plan
+
+TEXTS: Final[dict[str, dict[str, str]]] = {
+    "sv": {
+        Reason.SENSOR_ERROR: "Ingen innetemperatur – ingen ändring",
+        Reason.MINIMUM: "Under lägsta temperatur ({indoor}° < {limit}°)",
+        Reason.DOOR_OPEN: "Porten är öppen",
+        Reason.ABOVE_UPPER: "Över övre gränsen ({indoor}° ≥ {limit}°)",
+        Reason.MIN_RUN: "Minsta gångtid till {until}",
+        Reason.MIN_OFF: "Vilotid till {until}",
+        Reason.COMFORT: "Komfortläge",
+        Reason.PREHEAT: "Förvärmning före ankomst",
+        Reason.SUN: "Solen värmer",
+        Reason.HUMIDITY: "Fuktskydd – håller minst {limit}°",
+        Reason.BELOW_LOWER: "Under undre gränsen ({indoor}° < {limit}°)",
+        Reason.NO_PLAN: "Väntar på planen",
+        Reason.NO_PRICES_HEAT: "Inga priser – håller målet",
+        Reason.NO_PRICES_OFF: "Inga priser – över målet",
+        Reason.PLAN_HEAT: "{plan}",
+        Reason.PLAN_OFF: "{plan}",
+        "observe": "(Bevakar) Skulle {verb}: {text}",
+        Action.HEAT: "värma",
+        Action.OFF: "stänga av",
+        Action.KEEP: "vänta",
+        "text_plan_none": "Ingen plan – saknar priser",
+        "text_plan_store": "Lagrar värme inför dyrare timmar",
+        "text_plan_hold": "Håller {aim}°",
+        "text_plan_floor": "Håller lägsta nivån {aim}° (dyra timmar)",
+        "text_plan_pause": " – paus {when}",
+        "text_plan_off": "Av – nästa värme {when}, lägst {low}°",
+        "text_plan_idle": "Ingen värme behövs de närmaste {hours} h (lägst {low}°)",
+        "text_plan_infeasible": " ⚠️ klarar inte lägsta temperaturen",
+    },
+    "en": {
+        Reason.SENSOR_ERROR: "No indoor temperature – no change",
+        Reason.MINIMUM: "Below the minimum ({indoor}° < {limit}°)",
+        Reason.DOOR_OPEN: "The door is open",
+        Reason.ABOVE_UPPER: "Above the upper limit ({indoor}° ≥ {limit}°)",
+        Reason.MIN_RUN: "Minimum run time until {until}",
+        Reason.MIN_OFF: "Pause until {until}",
+        Reason.COMFORT: "Comfort mode",
+        Reason.PREHEAT: "Preheating before arrival",
+        Reason.SUN: "The sun is heating",
+        Reason.HUMIDITY: "Humidity protection – keeping at least {limit}°",
+        Reason.BELOW_LOWER: "Below the lower limit ({indoor}° < {limit}°)",
+        Reason.NO_PLAN: "Waiting for the plan",
+        Reason.NO_PRICES_HEAT: "No prices – holding the target",
+        Reason.NO_PRICES_OFF: "No prices – above the target",
+        Reason.PLAN_HEAT: "{plan}",
+        Reason.PLAN_OFF: "{plan}",
+        "observe": "(Observing) Would {verb}: {text}",
+        Action.HEAT: "heat",
+        Action.OFF: "turn off",
+        Action.KEEP: "wait",
+        "text_plan_none": "No plan – no prices",
+        "text_plan_store": "Storing heat before dearer hours",
+        "text_plan_hold": "Holding {aim}°",
+        "text_plan_floor": "Holding the lowest level {aim}° (dear hours)",
+        "text_plan_pause": " – pause {when}",
+        "text_plan_off": "Off – next heat {when}, lowest {low}°",
+        "text_plan_idle": "No heat needed for the next {hours} h (lowest {low}°)",
+        "text_plan_infeasible": " ⚠️ cannot keep the minimum",
+    },
+}
+
+
+def _texts(language: str) -> dict[str, str]:
+    return TEXTS.get(language.split("-", maxsplit=1)[0].lower(), TEXTS["en"])
+
+
+def _when(moment: datetime, tz: tzinfo) -> str:
+    return moment.astimezone(tz).strftime("%a %H:%M")
+
+
+def plan_text(plan: Plan, language: str, tz: tzinfo) -> str:
+    """One line about the plan."""
+    t = _texts(language)
+    if not plan.steps:
+        return t["text_plan_none"]
+    low = round(min(s.air for s in plan.steps), 1)
+    if plan.heat_now:
+        mode = plan.mode_now
+        if mode is Mode.STORE:
+            text = t["text_plan_store"]
+        else:
+            aim = round(plan.limits.aim(mode or Mode.HOLD), 1)
+            text = (
+                t["text_plan_floor"] if mode is Mode.FLOOR else t["text_plan_hold"]
+            ).format(aim=aim)
+        if plan.next_stop:
+            text += t["text_plan_pause"].format(when=_when(plan.next_stop, tz))
+    elif plan.next_start:
+        text = t["text_plan_off"].format(when=_when(plan.next_start, tz), low=low)
+    else:
+        text = t["text_plan_idle"].format(hours=len(plan.steps), low=low)
+    if plan.infeasible:
+        text += t["text_plan_infeasible"]
+    return text
+
+
+def decision_text(
+    decision: Decision,
+    language: str,
+    tz: tzinfo,
+    now: datetime,
+    *,
+    plan: str = "",
+    observing: bool = False,
+) -> str:
+    """Return the reason shown to the user, at most 255 characters."""
+    t = _texts(language)
+    values: dict[str, Any] = dict(decision.values) | {"plan": plan}
+    if "seconds_left" in values:
+        values["until"] = (
+            (now + timedelta(seconds=values["seconds_left"]))
+            .astimezone(tz)
+            .strftime("%H:%M")
+        )
+    text = t[decision.reason].format(**values)
+    if observing:
+        text = t["observe"].format(verb=t[decision.action], text=text)
+    return text[:255]
