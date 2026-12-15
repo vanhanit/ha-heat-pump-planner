@@ -197,6 +197,8 @@ async def test_plans_as_soon_as_the_indoor_sensor_reports(
     await setup_entry(hass, entry)
     plan = entity_id(hass, entry, "sensor", "plan")
     assert hass.states.get(plan).state == "unknown"
+    heat_now = entity_id(hass, entry, "binary_sensor", "heat_now")
+    assert hass.states.get(heat_now).state == "unknown"  # not "off"
     hass.states.async_set("sensor.loft_temperature", "12.3")
     await hass.async_block_till_done()
     assert hass.states.get(plan).state != "unknown"

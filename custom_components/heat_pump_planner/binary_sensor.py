@@ -32,10 +32,14 @@ class HeatNowSensor(PlannerEntity, BinarySensorEntity):
         super().__init__(coordinator, key)
 
     @property
-    def is_on(self) -> bool:
-        """Whether the plan heats now."""
+    def is_on(self) -> bool | None:
+        """Whether the plan heats now; unknown while there is no plan.
+
+        Without a plan (no indoor temperature yet after a restart) this is
+        not "off": showing off made the history look like a short pause.
+        """
         plan = self.coordinator.data.plan
-        return bool(plan and plan.heat_now)
+        return None if plan is None else plan.heat_now
 
 
 class SunSensor(PlannerEntity, BinarySensorEntity):

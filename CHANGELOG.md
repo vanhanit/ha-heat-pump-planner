@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- *Heat by plan* is unknown, not off, while there is no plan yet (after a restart, before the indoor temperature is known). It looked like a short pause in the history.
+
 ## 0.1.4
 
 - The plan attribute also holds each hour's outdoor temperature, heat and electricity.
