@@ -113,7 +113,7 @@ Names are translated (Swedish in brackets).
 ### Charting the plan
 
 The *Plan* sensor's `plan` attribute is a list of
-`[start ms, heating, air °C, structure °C, price c/kWh, mode, predicted]`,
+`[start ms, heating, air °C, structure °C, price c/kWh, mode, predicted, outdoor °C, heat kWh, electricity kWh]`,
 ready for ApexCharts card `data_generator`s.
 
 ## Options

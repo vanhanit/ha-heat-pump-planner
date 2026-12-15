@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- The plan attribute also holds each hour's outdoor temperature, heat and electricity.
+
 ## 0.1.3
 
 - The last value of the indoor, outdoor and humidity sensors is kept, also across restarts, and used while a sensor is unknown, for at most 90 minutes (option). The *Decision* sensor lists such sensors in `remembered_sensors`.

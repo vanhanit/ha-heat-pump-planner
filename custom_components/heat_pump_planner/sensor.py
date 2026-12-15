@@ -41,7 +41,8 @@ def _plan_attrs(c: PlannerCoordinator, d: Snapshot) -> dict[str, Any]:
         "infeasible": plan.infeasible,
         "limits": [plan.limits.minimum, plan.limits.target, plan.limits.upper],
         "planned_at": d.plan_at.isoformat() if d.plan_at else None,
-        # [start ms, on, air °C, structure °C, price c/kWh, mode, predicted price]
+        # [start ms, on, air °C, structure °C, price c/kWh, mode, predicted price,
+        #  outdoor °C, heat kWh, electricity kWh]
         "plan": [
             [
                 int(s.start.timestamp() * 1000),
@@ -51,6 +52,9 @@ def _plan_attrs(c: PlannerCoordinator, d: Snapshot) -> dict[str, Any]:
                 round(s.price * 100, 2),
                 s.mode.name.lower(),
                 s.forecast,
+                round(s.outdoor, 1),
+                round(s.heat_kwh, 2),
+                round(s.electricity_kwh, 2),
             ]
             for s in plan.steps
         ],

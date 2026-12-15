@@ -226,3 +226,16 @@ async def test_last_value_is_used_until_it_is_too_old(
     decision = hass.states.get(entity_id(hass, entry, "sensor", "decision"))
     assert decision.attributes["remembered_sensors"] == []
     assert decision.attributes["reason"] == "sensor_error"
+
+
+async def test_plan_rows_for_charts(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    set_house(hass, outdoor=-5.0)
+    await setup_entry(hass, entry)
+    rows = hass.states.get(entity_id(hass, entry, "sensor", "plan")).attributes["plan"]
+    first = rows[0]
+    assert len(first) == 10
+    assert first[4] == 5.0  # c/kWh
+    assert first[7] == -5.0  # outdoor
+    assert first[9] >= 0  # electricity kWh
