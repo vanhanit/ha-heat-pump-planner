@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Plans as soon as the indoor or price sensor reports after a restart, and when tomorrow's prices arrive, instead of waiting for the next minute or the 15-minute plan.
+- The weather forecast is fetched again once the weather entity exists after a restart (it waited 30 minutes).
+- Times a week ahead show the date ("tis 22.12. 08:00").
+
 ## 0.1.1
 
 - Weekdays in the plan text in the user's language; times today without a weekday.

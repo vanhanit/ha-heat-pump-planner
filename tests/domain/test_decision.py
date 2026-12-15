@@ -162,3 +162,14 @@ def test_later_days_are_named_in_the_language() -> None:
     assert _when(friday, HEL, "sv", ref) == "fre 05:00"
     assert _when(friday, HEL, "en", ref) == "Fri 05:00"
     assert _when(ref, HEL, "sv", ref) == "12:00"
+
+
+def test_a_week_ahead_has_the_date() -> None:
+    from datetime import UTC, datetime
+
+    from custom_components.heat_pump_planner.domain.messages import _when
+
+    ref = datetime(2026, 12, 15, 10, tzinfo=UTC)
+    assert _when(datetime(2026, 12, 22, 6, tzinfo=UTC), HEL, "sv", ref) == (
+        "tis 22.12. 08:00"
+    )

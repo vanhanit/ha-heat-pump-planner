@@ -107,10 +107,14 @@ def _when(moment: datetime, tz: tzinfo, language: str, ref: datetime) -> str:
     """``HH:MM`` today, else the weekday and ``HH:MM``, in the language."""
     local = moment.astimezone(tz)
     clock = local.strftime("%H:%M")
-    if local.date() == ref.astimezone(tz).date():
+    days_ahead = (local.date() - ref.astimezone(tz).date()).days
+    if days_ahead == 0:
         return clock
     days = WEEKDAYS.get(language.split("-", maxsplit=1)[0].lower(), WEEKDAYS["en"])
-    return f"{days[local.weekday()]} {clock}"
+    day = days[local.weekday()]
+    if days_ahead >= 6:  # the same weekday could be read as this week
+        day += f" {local.day}.{local.month}."
+    return f"{day} {clock}"
 
 
 def plan_text(plan: Plan, language: str, tz: tzinfo) -> str:

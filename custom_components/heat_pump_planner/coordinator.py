@@ -11,10 +11,20 @@ import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_change,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -194,6 +204,16 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.hass, self._async_scheduled_fit, hour=3, minute=17, second=0
             )
         )
+        watched = [
+            entity
+            for entity in (self.conf.get(CONF_INDOOR), self.conf.get(CONF_PRICE))
+            if entity
+        ]
+        self._unsubs.append(
+            async_track_state_change_event(
+                self.hass, watched, self._async_input_changed
+            )
+        )
         fit = self.store.memory.fit
         if fit.at is None or dt_util.utcnow() - fit.at > timedelta(days=1):
             self._unsubs.append(
@@ -208,6 +228,26 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         if self._action and not self._action.done():
             self._action.cancel()
         await super().async_shutdown()
+
+    @callback
+    def _async_input_changed(self, event: Event[EventStateChangedData]) -> None:
+        """Plan at once when a sensor comes back or new prices arrive.
+
+        After a restart the indoor sensor and the price sensor can take a
+        while to report; without this the planner waited a full minute.
+        """
+        old, new = event.data["old_state"], event.data["new_state"]
+        if new is None or new.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return
+        came_back = old is None or old.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        new_prices = (
+            event.data["entity_id"] == self.conf.get(CONF_PRICE)
+            and old is not None
+            and old.attributes.get("raw_tomorrow") != new.attributes.get("raw_tomorrow")
+        )
+        if came_back or new_prices or self._plan is None:
+            self._plan_dirty = True
+            self.hass.async_create_task(self.async_request_refresh())
 
     async def _async_scheduled_fit(self, _now: Any = None) -> None:
         try:
@@ -434,6 +474,8 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             self._weather_at and now - self._weather_at < WEATHER_INTERVAL
         ):
             return
+        if self.hass.states.get(weather) is None:
+            return  # not set up yet after a restart: try again next minute
         self._weather_at = now
         for kind in ("hourly", "daily"):
             try:

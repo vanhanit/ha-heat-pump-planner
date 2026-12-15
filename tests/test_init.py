@@ -185,3 +185,17 @@ async def test_settings_survive_a_restart(
     await hass.async_block_till_done()
     target = hass.states.get(entity_id(hass, entry, "number", "target"))
     assert float(target.state) == 15
+
+
+async def test_plans_as_soon_as_the_indoor_sensor_reports(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """After a restart the sensor is unknown for a while."""
+    set_house(hass)
+    hass.states.async_set("sensor.loft_temperature", "unknown")
+    await setup_entry(hass, entry)
+    plan = entity_id(hass, entry, "sensor", "plan")
+    assert hass.states.get(plan).state == "unknown"
+    hass.states.async_set("sensor.loft_temperature", "12.3")
+    await hass.async_block_till_done()
+    assert hass.states.get(plan).state != "unknown"
