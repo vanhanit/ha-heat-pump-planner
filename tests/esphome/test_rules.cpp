@@ -1,0 +1,97 @@
+#include "../../esphome/components/tank_controller/rules.h"
+#include <cstdio>
+#include <cstdlib>
+using namespace esphome::tank_controller;
+#define CHECK(x) do { if (!(x)) { std::printf("%s:%d: %s\n", __func__, __LINE__, #x); std::exit(1); } } while (0)
+
+static constexpr int64_t T0 = 1798700400;
+static Inputs at(uint32_t uptime, float tank, int64_t now = T0, float outdoor = 6, int status = 1) {
+  return {uptime, now, tank, tank + 2, outdoor, status};
+}
+
+static void lowest_follows_the_outdoor_temperature() {
+  Limits l;
+  CHECK(lowest(l, 10) == 48);
+  CHECK(std::fabs(lowest(l, -6) - 50.5f) < 0.01f);
+  CHECK(lowest(l, -30) == 53);
+  CHECK(lowest(l, NAN) == 53);
+}
+static void strategy_refuses_nonsense() {
+  Strategy s;
+  CHECK(s.set(T0, 60, {50, 0, 48}));
+  CHECK(!s.set(T0, 60, {}));
+  CHECK(!s.set(T0, 60, {5}));
+  CHECK(!s.set(T0, 60, {480}));
+  CHECK(!s.set(T0, 60, {NAN}));
+  CHECK(!s.set(0, 60, {50}));
+  CHECK(!s.set(T0, 0, {50}));
+  CHECK(!s.set(T0, 60, std::vector<float>(MAX_SLOTS + 1, 50)));
+  CHECK(s.count == 3 && s.at(T0) == 50);
+  CHECK(s.at(T0 + 3600) == 0);
+  CHECK(std::isnan(s.at(T0 - 1)) && std::isnan(s.at(T0 + 3 * 3600)));
+}
+static void local_rules_start_and_stop() {
+  Rules r; Limits l; Strategy none;
+  CHECK(!r.step(at(0, 47), l, none).run);
+  auto on = r.step(at(60, 43.9f), l, none);
+  CHECK(on.run && on.setpoint == 52 && on.reason == Reason::RULES);
+  CHECK(r.step(at(120, 49.5f), l, none).run);  // minimum run time
+  CHECK(!r.step(at(60 + MIN_RUN_S, 49.5f), l, none).run);
+  CHECK(!r.step(at(120 + MIN_RUN_S, 40), l, none).run);  // minimum pause
+  CHECK(r.step(at(60 + MIN_RUN_S + MIN_OFF_S, 40), l, none).run);
+}
+static void restart_carries_on() {
+  Rules r; Limits l; Strategy none;
+  CHECK(r.step(at(0, 47, T0, 6, STATUS_HEATING), l, none).run);
+  Rules d;
+  CHECK(d.step(at(0, 55, T0, 6, STATUS_DEFROST), l, none).run);  // not out of a defrost
+}
+static void plan_stores_rests_and_ends_in_the_rules() {
+  Rules r; Limits l; l.maximum = 52; Strategy s;
+  CHECK(s.set(T0, 60, {48, 55, 0}));
+  CHECK(!r.step(at(0, 47.5f), l, s).run);
+  auto store = r.step(at(3600, 47.5f, T0 + 3600), l, s);
+  CHECK(store.run && store.target == 52 && store.reason == Reason::PLAN);  // limited
+  auto rest = r.step(at(7200, 50, T0 + 7200), l, s);
+  CHECK(!rest.run && rest.target == 48 && rest.reason == Reason::REST);
+  CHECK(r.step(at(9000, 43, T0 + 9000), l, s).run);  // tap water comes before price
+  CHECK(r.step(at(10800, 45, T0 + 10800), l, s).reason == Reason::RULES);
+}
+static void a_plan_cannot_go_below_what_the_cold_needs() {
+  Rules r; Limits l; Strategy s;
+  CHECK(s.set(T0, 60, {40}));
+  CHECK(r.step(at(0, 50, T0, -18), l, s).target == 53);
+}
+static void no_clock_uses_the_rules() {
+  Rules r; Limits l; Strategy s;
+  CHECK(s.set(T0, 60, {53}));
+  CHECK(r.step(at(0, 47, 0), l, s).reason == Reason::RULES);
+}
+static void lost_sensor_heats_but_a_hot_supply_stops() {
+  Rules r; Limits l; Strategy none;
+  Inputs in = at(0, NAN); in.supply = NAN;
+  auto o = r.step(in, l, none);
+  CHECK(o.run && o.reason == Reason::NO_SENSOR && o.setpoint == 52);
+  in.uptime_s = 10; in.supply = 64;
+  CHECK(!r.step(in, l, none).run);  // at once
+}
+// Two weeks without Home Assistant: the house must stay warm and not short-cycle.
+static void two_weeks_alone() {
+  Rules r; Limits l; Strategy s;
+  CHECK(s.set(T0, 60, std::vector<float>(48, 50)));
+  float tank = 48, lowest_seen = 99, highest = 0; int starts = 0; bool was = false;
+  for (uint32_t t = 0; t < 14 * 86400; t += 60) {
+    auto o = r.step(at(t, tank, T0 + t, 0, was ? STATUS_HEATING : 1), l, s);
+    tank += ((o.run ? 4.0f : 0.0f) - 2.0f) / 60 / 0.29f;
+    starts += o.run && !was; was = o.run;
+    lowest_seen = std::min(lowest_seen, tank); highest = std::max(highest, tank);
+  }
+  CHECK(lowest_seen > 43 && highest < 54);
+  CHECK(starts < 14 * 24);
+}
+int main() {
+  lowest_follows_the_outdoor_temperature(); strategy_refuses_nonsense(); local_rules_start_and_stop();
+  restart_carries_on(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
+  no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
+  std::puts("ok");
+}

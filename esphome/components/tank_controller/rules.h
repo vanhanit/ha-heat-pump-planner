@@ -1,0 +1,168 @@
+#pragma once
+// When the heat pump charges the tank, and how hot. Plain C++ without ESPHome,
+// so the rules are tested on a computer (tests/esphome).
+//
+// The controller must always have an answer: under BMS control the EcoLogic S
+// stops the heat pump with an alarm when the registers are not refreshed. So
+// everything from outside (strategy, clock, sensors) may be missing, and each
+// has a rule for that.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace esphome::tank_controller {
+
+static constexpr int MAX_SLOTS = 72;
+static constexpr float MILD_OUTDOOR = 6.0f;    // from here up the tank may be coolest
+static constexpr float COLD_OUTDOOR = -18.0f;  // from here down the "cold" floor holds
+static constexpr float HARD_MAX = 60.0f;       // never asked of the tank, whatever is set
+static constexpr float HARD_MIN = 30.0f;
+static constexpr float SUPPLY_LIMIT = 63.0f;  // supply this hot: stop at once
+static constexpr float STORE_START = 1.0f;    // a raised target starts a charge this far below
+static constexpr uint32_t MIN_RUN_S = 15 * 60;
+static constexpr uint32_t MIN_OFF_S = 10 * 60;
+
+static constexpr int STATUS_HEATING = 3;
+static constexpr int STATUS_DEFROST = 4;
+
+enum class Reason : uint8_t { PLAN, REST, RULES, NO_SENSOR, TOO_HOT };
+
+struct Limits {
+  float mild{48.0f};        // lowest tank temperature at +6 °C outdoors and warmer
+  float cold{53.0f};        // lowest at -18 °C and colder; linear in between
+  float maximum{53.0f};     // the strategy may not go above this
+  float start_below{4.0f};  // charge again this far below the target
+  float stop_above{1.0f};
+  float supply_above{4.0f};  // the supply must be this much warmer than the tank
+};
+
+// Charge temperatures by time, sent by Home Assistant. Plain data: kept in flash.
+struct Strategy {
+  int64_t start{0};       // unix time of the first slot
+  uint32_t step_s{3600};  // length of a slot
+  uint32_t count{0};
+  int16_t tenths[MAX_SLOTS]{};  // 0: rest (only the lowest temperature is kept)
+
+  // Returns false, and changes nothing, unless every value makes sense.
+  bool set(int64_t new_start, int step_minutes, const std::vector<float> &targets) {
+    if (new_start < 1600000000 || step_minutes < 15 || step_minutes > 240)
+      return false;
+    if (targets.empty() || targets.size() > MAX_SLOTS)
+      return false;
+    for (float t : targets) {
+      if (!(t == 0.0f || (t >= HARD_MIN && t <= HARD_MAX)))  // also refuses NaN
+        return false;
+    }
+    this->start = new_start;
+    this->step_s = step_minutes * 60;
+    this->count = targets.size();
+    for (size_t i = 0; i < targets.size(); i++)
+      this->tenths[i] = static_cast<int16_t>(std::lround(targets[i] * 10));
+    return true;
+  }
+  void clear() { this->count = 0; }
+  // Read from flash: may be anything.
+  bool sane() const { return this->count <= MAX_SLOTS && this->step_s >= 900 && this->step_s <= 14400; }
+  int64_t end() const { return this->start + int64_t(this->step_s) * this->count; }
+  // Target now in °C, 0 for rest, NaN when the strategy does not cover `now`.
+  float at(int64_t now) const {
+    if (this->count == 0 || now < this->start || now >= this->end())
+      return NAN;
+    return this->tenths[(now - this->start) / this->step_s] / 10.0f;
+  }
+};
+
+struct Inputs {
+  uint32_t uptime_s{0};
+  int64_t now{0};  // unix time, 0 when the clock is not set
+  float tank{NAN};
+  float supply{NAN};
+  float outdoor{NAN};
+  int status{-1};  // the heat pump's own status code
+};
+
+struct Output {
+  bool run{false};
+  float target{0};    // tank
+  float setpoint{0};  // supply
+  Reason reason{Reason::RULES};
+};
+
+inline float lowest(const Limits &l, float outdoor) {
+  // Without an outdoor temperature assume it is cold: costs a little, never freezes.
+  float share = 1.0f;
+  if (!std::isnan(outdoor))
+    share = std::clamp((MILD_OUTDOOR - outdoor) / (MILD_OUTDOOR - COLD_OUTDOOR), 0.0f, 1.0f);
+  return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild), HARD_MIN, HARD_MAX);
+}
+
+class Rules {
+ public:
+  Output step(const Inputs &in, const Limits &l, const Strategy &s) {
+    if (!this->started_) {
+      // After a restart carry on with what the heat pump is doing.
+      this->started_ = true;
+      this->run_ = in.status == STATUS_HEATING || in.status == STATUS_DEFROST;
+      this->changed_s_ = in.uptime_s;
+      this->free_ = true;  // it is not known how long it has been so
+    }
+    Output out;
+    const float low = lowest(l, in.outdoor);
+    const float high = std::clamp(std::max(l.maximum, low), HARD_MIN, HARD_MAX);
+    const float planned = in.now > 0 ? s.at(in.now) : NAN;
+    out.target = low;
+    out.reason = Reason::RULES;
+    if (planned == 0.0f) {
+      out.reason = Reason::REST;
+    } else if (!std::isnan(planned)) {
+      out.target = std::clamp(planned, low, high);
+      out.reason = Reason::PLAN;
+    }
+
+    if (in.supply >= SUPPLY_LIMIT) {
+      this->switch_(false, in.uptime_s);
+      out.reason = Reason::TOO_HOT;
+    } else if (std::isnan(in.tank)) {
+      // Blind: run, and let the heat pump itself keep the supply at the setpoint.
+      out.target = low;
+      out.reason = Reason::NO_SENSOR;
+      if (this->may_start_(in.uptime_s))
+        this->switch_(true, in.uptime_s);
+    } else if (this->run_) {
+      if (in.tank >= out.target + l.stop_above && in.status != STATUS_DEFROST && this->may_stop_(in.uptime_s))
+        this->switch_(false, in.uptime_s);
+    } else {
+      const bool raised = out.target > this->last_target_ + 0.05f;
+      this->store_ = (this->store_ || raised) && out.target > low + 0.05f;
+      const float below = this->store_ ? STORE_START : l.start_below;
+      if (in.tank <= out.target - below && this->may_start_(in.uptime_s))
+        this->switch_(true, in.uptime_s);
+    }
+    this->last_target_ = out.target;
+    out.run = this->run_;
+    out.setpoint = std::min(out.target + l.supply_above, SUPPLY_LIMIT - 1.0f);
+    return out;
+  }
+
+ protected:
+  bool may_start_(uint32_t now) const { return this->free_ || now - this->changed_s_ >= MIN_OFF_S; }
+  bool may_stop_(uint32_t now) const { return this->free_ || now - this->changed_s_ >= MIN_RUN_S; }
+  void switch_(bool run, uint32_t now) {
+    if (this->run_ == run)
+      return;
+    this->run_ = run;
+    this->changed_s_ = now;
+    this->free_ = false;
+    this->store_ = false;
+  }
+
+  bool started_{false};
+  bool run_{false};
+  bool free_{false};
+  bool store_{false};
+  float last_target_{1000.0f};
+  uint32_t changed_s_{0};
+};
+
+}  // namespace esphome::tank_controller
