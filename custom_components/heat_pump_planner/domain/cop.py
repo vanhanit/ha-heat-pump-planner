@@ -55,3 +55,42 @@ def part_load_factor(fraction: ArrayLike, bonus: float) -> NDArray[np.float64] |
     share = np.clip(np.asarray(fraction, dtype=float), 0.0, 1.0)
     result = 1.0 + bonus * (1.0 - share)
     return float(result) if result.ndim == 0 else result
+
+
+KELVIN: Final = 273.15
+WATER_COP_LOW: Final = 1.0
+WATER_COP_HIGH: Final = 7.0
+
+
+class WaterCop:
+    """COP of an air-to-water heat pump by outdoor and supply temperature.
+
+    A heat pump reaches a share (``efficiency``) of the Carnot limit
+    ``T_supply / (T_supply − T_outdoor)`` in kelvin. The share is nearly
+    constant over the working range, so one number learned from measured
+    heat and electricity describes the machine. A CTC EcoAir 614M charging
+    a tank at 50 °C with +1 °C outside reached 0.42 (Dec 2026).
+
+    Hotter water costs: at 50 °C supply and 0 °C outside each degree
+    lowers the COP by about 2.5 %. Measured hourly values fell faster
+    (about 5 % per degree) because the heat pump also ran its compressor
+    harder near the stop temperature.
+    """
+
+    def __init__(self, efficiency: float = 0.42) -> None:
+        """Use ``efficiency``, the share of the Carnot COP reached."""
+        if not 0 < efficiency < 1:
+            raise ValueError("efficiency must be between 0 and 1")
+        self.efficiency = efficiency
+
+    def __call__(self, outdoor: float, supply: float) -> float:
+        """COP when heating water to ``supply`` °C at ``outdoor`` °C."""
+        lift = max(supply - outdoor, 5.0)
+        cop = self.efficiency * (supply + KELVIN) / lift
+        return float(min(max(cop, WATER_COP_LOW), WATER_COP_HIGH))
+
+    def curve(self, supply: float, scale: float = 1.0) -> CopCurve:
+        """Return the COP over outdoor temperature at a fixed ``supply``."""
+        count = len(DEFAULT_COP_CURVE)
+        values = [self(COP_FIRST_TEMP + i, supply) for i in range(count)]
+        return CopCurve(values, COP_FIRST_TEMP, scale)
