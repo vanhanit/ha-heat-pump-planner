@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -11,23 +10,15 @@ import math
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON
 from homeassistant.core import (
-    CALLBACK_TYPE,
-    Event,
-    EventStateChangedData,
     HomeAssistant,
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import (
-    async_call_later,
-    async_track_state_change_event,
-    async_track_time_change,
-)
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .base import BaseCoordinator
 from .const import (
     CHANGE_GUARD,
     COMFORT_TIMEOUT,
@@ -45,10 +36,7 @@ from .const import (
     CONF_OUTDOOR,
     CONF_POWER,
     CONF_PREHEAT_HOURS,
-    CONF_PRICE,
-    CONF_SENSOR_MAX_AGE,
     CONF_START_LOSS,
-    CONF_WEATHER,
     DEFAULT_OPTIONS,
     DOMAIN,
     DOOR_OPEN_LONG,
@@ -69,8 +57,6 @@ from .const import (
     SET_TARGET,
     SET_UPPER_MARGIN,
     SUN_HOLD,
-    UPDATE_INTERVAL,
-    WEATHER_INTERVAL,
 )
 from .controller import HeatPumpController, Notifier
 from .domain.cop import CopCurve
@@ -90,10 +76,7 @@ from .domain.messages import decision_text, plan_text
 from .domain.planner import Limits, Machine, Plan, make_plan
 from .domain.thermal import advance
 from .domain.timeline import (
-    OutdoorForecast,
     corrected_outdoor,
-    plan_hours,
-    read_prices,
     sun_is_heating,
 )
 from .history import STEP, async_history_rows
@@ -104,7 +87,6 @@ _LOGGER = logging.getLogger(__name__)
 type HeatPumpConfigEntry = ConfigEntry[PlannerCoordinator]
 
 MAX_SETPOINT = 30.0
-FIT_DELAY_S = 120
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,18 +112,7 @@ class Snapshot:
     remembered: tuple[str, ...] = ()  # sensors shown by their last value
 
 
-def _number(hass: HomeAssistant, entity_id: str | None) -> float | None:
-    state = hass.states.get(entity_id) if entity_id else None
-    if state is None:
-        return None
-    try:
-        value = float(state.state)
-    except ValueError:
-        return None
-    return value if math.isfinite(value) else None
-
-
-class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
+class PlannerCoordinator(BaseCoordinator[Snapshot]):
     """One heat pump in one building."""
 
     config_entry: HeatPumpConfigEntry
@@ -150,16 +121,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self, hass: HomeAssistant, entry: HeatPumpConfigEntry, store: MemoryStore
     ) -> None:
         """Set up from the entry's entities and options."""
-        super().__init__(
-            hass,
-            _LOGGER,
-            config_entry=entry,
-            name=f"{DOMAIN} {entry.title}",
-            update_interval=UPDATE_INTERVAL,
-        )
-        self.conf: dict[str, Any] = {**DEFAULT_OPTIONS, **entry.data, **entry.options}
-        self.store = store
-        self.language = hass.config.language or "en"
+        super().__init__(hass, entry, store, DEFAULT_OPTIONS)
         self.cop = CopCurve(scale=float(self.conf[CONF_COP_SCALE]))
         self.controller = HeatPumpController(
             hass,
@@ -169,94 +131,24 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
             self.language,
         )
         self._plan: Plan | None = None
-        self._plan_at: datetime | None = None
-        self._plan_dirty = True
-        self._weather_at: datetime | None = None
-        self._hourly: list[dict[str, Any]] = []
-        self._daily: list[dict[str, Any]] = []
         self._sun_seen: datetime | None = None
         self._high_since: datetime | None = None
         self._low_since: datetime | None = None
-        self._action: asyncio.Task[None] | None = None
-        self._unsubs: list[CALLBACK_TYPE] = []
-        self._remembered: list[str] = []
-
-    # --- settings ----------------------------------------------------------
 
     @property
-    def settings(self) -> dict[str, Any]:
-        """The current settings."""
-        return self.store.memory.settings
+    def indoor_entities(self) -> tuple[str, ...]:
+        """The indoor temperature sensor."""
+        return (self.conf[CONF_INDOOR],)
 
-    async def async_set_setting(self, key: str, value: Any) -> None:
-        """Change a setting, plan again and decide again."""
-        self.settings[key] = value
+    @property
+    def has_plan(self) -> bool:
+        """Whether there is a plan."""
+        return self._plan is not None
+
+    @callback
+    def _setting_changed(self, key: str, value: Any) -> None:
         if key == SET_COMFORT:
             self.store.memory.comfort_since = dt_util.utcnow() if value else None
-        self.store.save()
-        self._plan_dirty = True
-        await self.async_request_refresh()
-
-    # --- life cycle ----------------------------------------------------------
-
-    @callback
-    def async_start(self) -> None:
-        """Learn the model daily, and soon if it was never learned."""
-        self._unsubs.append(
-            async_track_time_change(
-                self.hass, self._async_scheduled_fit, hour=3, minute=17, second=0
-            )
-        )
-        watched = [
-            entity
-            for entity in (self.conf.get(CONF_INDOOR), self.conf.get(CONF_PRICE))
-            if entity
-        ]
-        self._unsubs.append(
-            async_track_state_change_event(
-                self.hass, watched, self._async_input_changed
-            )
-        )
-        fit = self.store.memory.fit
-        if fit.at is None or dt_util.utcnow() - fit.at > timedelta(days=1):
-            self._unsubs.append(
-                async_call_later(self.hass, FIT_DELAY_S, self._async_scheduled_fit)
-            )
-
-    async def async_shutdown(self) -> None:
-        """Stop timers and a running action."""
-        for unsub in self._unsubs:
-            unsub()
-        self._unsubs.clear()
-        if self._action and not self._action.done():
-            self._action.cancel()
-        await super().async_shutdown()
-
-    @callback
-    def _async_input_changed(self, event: Event[EventStateChangedData]) -> None:
-        """Plan at once when a sensor comes back or new prices arrive.
-
-        After a restart the indoor sensor and the price sensor can take a
-        while to report; without this the planner waited a full minute.
-        """
-        old, new = event.data["old_state"], event.data["new_state"]
-        if new is None or new.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return
-        came_back = old is None or old.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-        new_prices = (
-            event.data["entity_id"] == self.conf.get(CONF_PRICE)
-            and old is not None
-            and old.attributes.get("raw_tomorrow") != new.attributes.get("raw_tomorrow")
-        )
-        if came_back or new_prices or self._plan is None:
-            self._plan_dirty = True
-            self.hass.async_create_task(self.async_request_refresh())
-
-    async def _async_scheduled_fit(self, _now: Any = None) -> None:
-        try:
-            await self.async_fit()
-        except HomeAssistantError as err:
-            _LOGGER.warning("Could not learn the heat model: %s", err)
 
     # --- learning ------------------------------------------------------------
 
@@ -307,18 +199,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         s = self.settings
         self._remembered = []
         indoor = self._reading(self.conf[CONF_INDOOR], now)
-        outdoor_raw = self._reading(self.conf.get(CONF_OUTDOOR), now)
-        weather_state = (
-            hass.states.get(self.conf[CONF_WEATHER])
-            if self.conf.get(CONF_WEATHER)
-            else None
-        )
-        weather_temp = (
-            weather_state.attributes.get("temperature") if weather_state else None
-        )
-        weather_temp = (
-            float(weather_temp) if isinstance(weather_temp, int | float) else None
-        )
+        outdoor_raw, weather_temp = self._outdoor(now)
         outdoor = corrected_outdoor(outdoor_raw, weather_temp)
         sun = hass.states.get("sun.sun")
         elevation = sun.attributes.get("elevation") if sun else None
@@ -422,31 +303,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
 
     # --- pieces ----------------------------------------------------------------
 
-    def _reading(self, entity_id: str | None, now: datetime) -> float | None:
-        """Return the sensor's value, or its last value while not too old.
-
-        Battery sensors report seldom, and after a restart they are unknown
-        until they report again. Their last value is kept (also across
-        restarts) and used until it is older than the maximum age.
-        """
-        if not entity_id:
-            return None
-        readings = self.store.memory.readings
-        value = _number(self.hass, entity_id)
-        if value is not None:
-            state = self.hass.states.get(entity_id)
-            at = state.last_reported if state is not None else now
-            if readings.get(entity_id) != (value, at):
-                readings[entity_id] = (value, at)
-                self.store.save()
-            return value
-        last = readings.get(entity_id)
-        max_age = timedelta(minutes=float(self.conf[CONF_SENSOR_MAX_AGE]))
-        if last is None or now - last[1] > max_age:
-            return None
-        self._remembered.append(entity_id)
-        return last[0]
-
     def _humidity_floor(self, indoor: float | None) -> float | None:
         humidity = self._reading(self.conf.get(CONF_INDOOR_HUMIDITY), dt_util.utcnow())
         if indoor is None or humidity is None or not 0 < humidity <= 100:
@@ -498,37 +354,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         self.store.save()
         return memory.mass
 
-    async def _async_weather(self, now: datetime) -> None:
-        weather = self.conf.get(CONF_WEATHER)
-        if not weather or (
-            self._weather_at and now - self._weather_at < WEATHER_INTERVAL
-        ):
-            return
-        if self.hass.states.get(weather) is None:
-            return  # not set up yet after a restart: try again next minute
-        self._weather_at = now
-        for kind in ("hourly", "daily"):
-            try:
-                response = await self.hass.services.async_call(
-                    "weather",
-                    "get_forecasts",
-                    {"entity_id": weather, "type": kind},
-                    blocking=True,
-                    return_response=True,
-                )
-            except HomeAssistantError as err:
-                _LOGGER.debug("No %s forecast from %s: %s", kind, weather, err)
-                continue
-            entity = (response or {}).get(weather)
-            forecast = entity.get("forecast") if isinstance(entity, dict) else None
-            if not isinstance(forecast, list):
-                forecast = []
-            if kind == "hourly":
-                self._hourly = [item for item in forecast if isinstance(item, dict)]
-            else:
-                self._daily = [item for item in forecast if isinstance(item, dict)]
-            self._plan_dirty = True
-
     async def _async_plan(
         self,
         now: datetime,
@@ -542,10 +367,7 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         due = self._plan_at is None or now - self._plan_at >= PLAN_INTERVAL
         if not (due or self._plan_dirty) or indoor is None:
             return
-        price_state = self.hass.states.get(self.conf[CONF_PRICE])
-        slots = read_prices(price_state.attributes) if price_state else []
-        forecast = OutdoorForecast(now, outdoor, self._hourly, self._daily)
-        hours = plan_hours(slots, forecast, now)
+        hours = self._hours(now, outdoor)
         memory = self.store.memory
         limits = Limits(
             minimum=band.lower,
@@ -580,15 +402,6 @@ class PlannerCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self._plan_at = now
         self._plan_dirty = False
-
-    def _price_now(self, now: datetime) -> float | None:
-        state = self.hass.states.get(self.conf[CONF_PRICE])
-        if state is None:
-            return None
-        for slot in read_prices(state.attributes):
-            if slot.start <= now < slot.end:
-                return slot.price
-        return None
 
     def _setpoint(
         self,
