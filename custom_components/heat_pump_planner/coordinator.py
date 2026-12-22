@@ -118,7 +118,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
     config_entry: HeatPumpConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, entry: HeatPumpConfigEntry, store: MemoryStore
+        self, hass: HomeAssistant, entry: ConfigEntry[Any], store: MemoryStore
     ) -> None:
         """Set up from the entry's entities and options."""
         super().__init__(hass, entry, store, DEFAULT_OPTIONS)

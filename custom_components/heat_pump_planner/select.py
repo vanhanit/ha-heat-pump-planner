@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import NOTIFY_ERRORS, NOTIFY_LEVELS, SET_NOTIFY_LEVEL
-from .coordinator import HeatPumpConfigEntry
+from .coordinator import HeatPumpConfigEntry, PlannerCoordinator
 from .entity import PlannerEntity
 
 PARALLEL_UPDATES = 0
@@ -23,7 +23,7 @@ async def async_setup_entry(
     async_add_entities([NotifyLevel(entry.runtime_data, SET_NOTIFY_LEVEL)])
 
 
-class NotifyLevel(PlannerEntity, SelectEntity):
+class NotifyLevel(PlannerEntity[PlannerCoordinator], SelectEntity):
     """Errors only, starts and stops, or everything."""
 
     _attr_options = NOTIFY_LEVELS

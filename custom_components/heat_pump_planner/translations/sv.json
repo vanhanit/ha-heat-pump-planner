@@ -3,31 +3,10 @@
     "step": {
       "user": {
         "title": "Värmepump",
-        "description": "Välj värmepumpen och sensorerna den planeras med. Den börjar med att bara bevaka: slå på Styrning när planen ser rätt ut.",
-        "data": {
-          "name": "Namn",
-          "climate": "Värmepump",
-          "power": "Effektsensor",
-          "indoor": "Innetemperatur",
-          "price": "Elpris",
-          "plug": "Uttag",
-          "fan": "Rumsfläkt",
-          "indoor_humidity": "Luftfuktighet inne",
-          "outdoor": "Utetemperatur",
-          "weather": "Väder",
-          "door": "Port/dörr"
-        },
-        "data_description": {
-          "climate": "Luft-luftvärmepumpen (climate-entitet).",
-          "power": "Värmepumpens effekt från uttaget. Används för att se att den verkligen startar och för inlärningen.",
-          "indoor": "En sensor i det uppvärmda rummet, inte i värmepumpens luftström.",
-          "price": "En sensor med Nord Pool-integrationens attribut (raw_today, raw_tomorrow), t.ex. Electricity Cost Trackers prissensor som också har prisprognos.",
-          "plug": "Värmepumpens smarta uttag; bryts i viloläge för att spara standbyström.",
-          "fan": "Fläkt som sprider värmen; på medan det värms.",
-          "indoor_humidity": "För fuktskyddet.",
-          "outdoor": "Behövs för att lära värmemodellen. Sol på sensorn korrigeras med vädertjänsten.",
-          "weather": "Tim- och dygnsprognos för utetemperaturen framåt.",
-          "door": "Värmen stängs av när den varit öppen i 5 minuter."
+        "description": "Vad värmer värmepumpen?",
+        "menu_options": {
+          "air": "Ett rum (luft-luft)",
+          "house": "Ett hus, via en vattentank"
         }
       },
       "reconfigure": {
@@ -55,6 +34,81 @@
           "outdoor": "Behövs för att lära värmemodellen. Sol på sensorn korrigeras med vädertjänsten.",
           "weather": "Tim- och dygnsprognos för utetemperaturen framåt.",
           "door": "Värmen stängs av när den varit öppen i 5 minuter."
+        }
+      },
+      "air": {
+        "title": "Värmepump",
+        "description": "Välj värmepumpen och sensorerna den planeras med. Den börjar med att bara bevaka: slå på Styrning när planen ser rätt ut.",
+        "data": {
+          "name": "Namn",
+          "climate": "Värmepump",
+          "power": "Effektsensor",
+          "indoor": "Innetemperatur",
+          "price": "Elpris",
+          "plug": "Uttag",
+          "fan": "Rumsfläkt",
+          "indoor_humidity": "Luftfuktighet inne",
+          "outdoor": "Utetemperatur",
+          "weather": "Väder",
+          "door": "Port/dörr"
+        },
+        "data_description": {
+          "climate": "Luft-luftvärmepumpen (climate-entitet).",
+          "power": "Värmepumpens effekt från uttaget. Används för att se att den verkligen startar och för inlärningen.",
+          "indoor": "En sensor i det uppvärmda rummet, inte i värmepumpens luftström.",
+          "price": "En sensor med Nord Pool-integrationens attribut (raw_today, raw_tomorrow), t.ex. Electricity Cost Trackers prissensor som också har prisprognos.",
+          "plug": "Värmepumpens smarta uttag; bryts i viloläge för att spara standbyström.",
+          "fan": "Fläkt som sprider värmen; på medan det värms.",
+          "indoor_humidity": "För fuktskyddet.",
+          "outdoor": "Behövs för att lära värmemodellen. Sol på sensorn korrigeras med vädertjänsten.",
+          "weather": "Tim- och dygnsprognos för utetemperaturen framåt.",
+          "door": "Värmen stängs av när den varit öppen i 5 minuter."
+        }
+      },
+      "house": {
+        "title": "Hus med tank",
+        "description": "Välj termostater, sensorer och tank. Den börjar med att bara bevaka: slå på styrning av rummen eller tanken när planen ser bra ut.",
+        "data": {
+          "name": "Namn",
+          "thermostats": "Rumstermostater",
+          "rooms": "Rumstemperaturer",
+          "tank_temperature": "Tankens temperatur",
+          "outdoor": "Utetemperatur",
+          "price": "Elpris",
+          "weather": "Väder",
+          "power": "Värmepumpens effekt",
+          "tank_setpoint": "Tankens börvärde"
+        },
+        "data_description": {
+          "thermostats": "Deras börvärden flyttas lite upp eller ner från det du valt.",
+          "rooms": "En sensor per rum; planen använder medelvärdet.",
+          "tank_temperature": "En sensor på tanken, eller värmepumpens framledning eller retur.",
+          "power": "El till värmepumpen. Behövs för att lära värmemodellen.",
+          "tank_setpoint": "Nummer-entitet som bestämmer hur varm tanken görs. Lämna tomt för att bara styra rummen.",
+          "price": "En prissensor med raw_today och raw_tomorrow.",
+          "weather": "Prognos för utetemperaturen."
+        }
+      },
+      "reconfigure_house": {
+        "title": "Ändra entiteter",
+        "data": {
+          "thermostats": "Rumstermostater",
+          "rooms": "Rumstemperaturer",
+          "tank_temperature": "Tankens temperatur",
+          "outdoor": "Utetemperatur",
+          "price": "Elpris",
+          "weather": "Väder",
+          "power": "Värmepumpens effekt",
+          "tank_setpoint": "Tankens börvärde"
+        },
+        "data_description": {
+          "thermostats": "Deras börvärden flyttas lite upp eller ner från det du valt.",
+          "rooms": "En sensor per rum; planen använder medelvärdet.",
+          "tank_temperature": "En sensor på tanken, eller värmepumpens framledning eller retur.",
+          "power": "El till värmepumpen. Behövs för att lära värmemodellen.",
+          "tank_setpoint": "Nummer-entitet som bestämmer hur varm tanken görs. Lämna tomt för att bara styra rummen.",
+          "price": "En prissensor med raw_today och raw_tomorrow.",
+          "weather": "Prognos för utetemperaturen."
         }
       }
     },
@@ -93,6 +147,24 @@
           "post_run_minutes": "Minuter med bara fläkt efter stopp, om värmepumpen har fläktläge.",
           "sensor_max_age_minutes": "En sensor som slutar rapportera, eller är okänd efter en omstart, läses som sitt senaste värde så här länge."
         }
+      },
+      "house": {
+        "title": "Hus och tank",
+        "data": {
+          "tank_litres": "Tankens volym",
+          "tap_water_kwh": "Tappvarmvatten per dygn",
+          "backup_temperature": "Elpatronen startar under",
+          "max_heat_kw": "Högsta värmeeffekt",
+          "carnot_percent": "Värmepumpens verkningsgrad",
+          "room_lowest": "Lägsta börvärde i rum",
+          "room_highest": "Högsta börvärde i rum",
+          "sensor_max_age_minutes": "Längsta tid att använda ett senaste värde"
+        },
+        "data_description": {
+          "carnot_percent": "Andel av teoretisk COP (Carnot) som värmepumpen når.",
+          "room_lowest": "Planen begär aldrig lägre.",
+          "room_highest": "Planen begär aldrig högre."
+        }
       }
     }
   },
@@ -124,6 +196,12 @@
       },
       "heat_loss": {
         "name": "Värmeförlust"
+      },
+      "room_offset": {
+        "name": "Rumsförskjutning"
+      },
+      "tank_target": {
+        "name": "Tankens måltemperatur"
       }
     },
     "binary_sensor": {
@@ -143,6 +221,12 @@
       },
       "humidity_guard": {
         "name": "Fuktskydd"
+      },
+      "control_rooms": {
+        "name": "Styr rummen"
+      },
+      "control_tank": {
+        "name": "Styr tanken"
       }
     },
     "number": {
@@ -163,6 +247,18 @@
       },
       "max_humidity": {
         "name": "Max luftfuktighet inne"
+      },
+      "room_below": {
+        "name": "Rummen får vara svalare med"
+      },
+      "room_above": {
+        "name": "Rummen får vara varmare med"
+      },
+      "tank_minimum": {
+        "name": "Tankens lägsta"
+      },
+      "tank_maximum": {
+        "name": "Tankens högsta"
       }
     },
     "datetime": {

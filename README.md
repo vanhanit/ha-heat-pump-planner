@@ -1,13 +1,14 @@
 # Heat Pump Planner
 
-A Home Assistant integration that runs an air-to-air heat pump in the
-cheapest hours. It plans up to a week ahead from spot prices, a price
+A Home Assistant integration that runs heat pumps in the cheapest hours:
+**air-to-air** heat pumps that heat a room, and an **air-to-water** heat pump
+that heats a house through a water tank. It plans up to a week ahead from spot prices, a price
 forecast, the weather forecast and a heat model of the building that it
 learns from your own history.
 
-It was written for a garage heated by a Panasonic air-to-air heat pump on a
-smart plug, but works for any building with one heat pump that Home Assistant
-can switch.
+Add the integration once per heat pump. Each has its own heat model, limits
+and switches. The first sections describe a room with an air-to-air heat pump;
+[a house with a tank](#a-house-with-a-tank) follows below.
 
 ## What it does
 
@@ -131,6 +132,50 @@ ready for ApexCharts card `data_generator`s.
 | COP factor | 1.0 | |
 | Post-run fan | 5 min | Fan only after a stop, if the heat pump has a fan mode. |
 | Longest time to use a last value | 90 min | Battery sensors report seldom and are unknown after a restart until they report; their last value (kept across restarts) is used this long. The *Decision* sensor lists such sensors in `remembered_sensors`. |
+
+## A house with a tank
+
+Choose *A house, through a water tank* when adding the integration. The heat
+pump charges a tank; floor heating and tap water take heat from it. Heat can
+be moved in time in two places, each with its own switch, both off at first:
+
+- **Control rooms** shifts the room thermostats a little up before dear hours
+  and down during them. Your own setpoint in each room is remembered and
+  shifted, never replaced. Turn a thermostat and that becomes the new setpoint;
+  it is left alone until the plan next changes. The shift is at most *Rooms may
+  be cooler / warmer by* (0.5 °C each), and never asks for less than the lowest
+  or more than the highest room setpoint (options, 20 and 24 °C).
+- **Control tank** (only with a *Tank setpoint* entity) charges the tank hotter
+  before dear hours, when the price difference beats the COP lost to hotter
+  water, and otherwise keeps it at *Tank minimum*. While the heat pump should
+  rest it is asked for the minimum, not switched off, so tap water stays warm.
+
+If a sensor, the prices or the plan is missing for an hour, or when a switch is
+turned off, the rooms return to your setpoints and the tank to its minimum.
+
+| Field | Needed | What |
+|---|---|---|
+| Room thermostats | yes | Climate entities; those that are off are left alone. |
+| Room temperatures | yes | One sensor per room; the plan uses the mean. |
+| Tank temperature | yes | A tank sensor, or the heat pump's supply or return. |
+| Outdoor temperature, Electricity price | yes | |
+| Weather | no | Forecast of the outdoor temperature. |
+| Heat pump power | no | Needed to learn the heat model. |
+| Tank setpoint | no | A number entity. It is written often, so it must not be stored in the controller's permanent memory. |
+
+| Option | Default | |
+|---|---|---|
+| Tank volume | 250 l | |
+| Tap water heat per day | 5 kWh | |
+| Immersion heater starts below | 42 °C | The plan counts heat below this at COP 1. |
+| Highest heat output | 6 kW | |
+| Heat pump efficiency | 42 % | Share of the Carnot COP reached; sets the COP by outdoor and water temperature. |
+| Lowest / highest room setpoint | 20 / 24 °C | |
+
+The rooms are planned as one zone, and the tank after the rooms. The *Plan*
+sensor's `plan` attribute lists `[start ms, room setpoint, air °C, tank target
+(null: rests), tank °C, price c/kWh, predicted, outdoor °C, floor kWh, tap kWh,
+electricity kWh]`.
 
 ## Development
 

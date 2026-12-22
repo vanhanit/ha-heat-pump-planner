@@ -24,7 +24,7 @@ async def async_setup_entry(
     )
 
 
-class HeatNowSensor(PlannerEntity, BinarySensorEntity):
+class HeatNowSensor(PlannerEntity[PlannerCoordinator], BinarySensorEntity):
     """On when the plan heats this hour."""
 
     def __init__(self, coordinator: PlannerCoordinator, key: str) -> None:
@@ -42,7 +42,7 @@ class HeatNowSensor(PlannerEntity, BinarySensorEntity):
         return None if plan is None else plan.heat_now
 
 
-class SunSensor(PlannerEntity, BinarySensorEntity):
+class SunSensor(PlannerEntity[PlannerCoordinator], BinarySensorEntity):
     """On when the sun warms the building (and the outdoor sensor)."""
 
     _attr_icon = "mdi:weather-sunny"

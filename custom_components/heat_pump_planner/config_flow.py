@@ -18,12 +18,16 @@ import voluptuous as vol
 from .const import (
     CONF_AC_MIN_SETPOINT,
     CONF_AC_OFFSET,
+    CONF_BACKUP,
     CONF_CLIMATE,
     CONF_COP_SCALE,
     CONF_DOOR,
+    CONF_EFFICIENCY,
     CONF_FAN,
     CONF_INDOOR,
     CONF_INDOOR_HUMIDITY,
+    CONF_KIND,
+    CONF_MAX_HEAT,
     CONF_MAX_POWER,
     CONF_MIN_OFF,
     CONF_MIN_RUN,
@@ -36,15 +40,34 @@ from .const import (
     CONF_POWER,
     CONF_PREHEAT_HOURS,
     CONF_PRICE,
+    CONF_ROOM_HIGH,
+    CONF_ROOM_LOW,
+    CONF_ROOMS,
     CONF_SENSOR_MAX_AGE,
     CONF_START_LOSS,
+    CONF_TANK,
+    CONF_TANK_LITRES,
+    CONF_TANK_SETPOINT,
+    CONF_TAP_KWH,
+    CONF_THERMOSTATS,
     CONF_WEATHER,
     DEFAULT_OPTIONS,
     DOMAIN,
     ENTITY_KEYS,
+    HOUSE_ENTITY_KEYS,
+    HOUSE_OPTIONS,
+    KIND_AIR,
+    KIND_HOUSE,
 )
 
 REQUIRED = (CONF_CLIMATE, CONF_POWER, CONF_INDOOR, CONF_PRICE)
+HOUSE_REQUIRED = (
+    CONF_THERMOSTATS,
+    CONF_ROOMS,
+    CONF_TANK,
+    CONF_OUTDOOR,
+    CONF_PRICE,
+)
 
 
 def _entity(domain: str, device_class: str | None = None) -> selector.EntitySelector:
@@ -68,19 +91,38 @@ SELECTORS: dict[str, selector.EntitySelector] = {
 }
 
 
-def entity_schema(values: dict[str, Any]) -> dict[vol.Marker, Any]:
-    """Fields for the entities, filled with ``values``."""
+HOUSE_SELECTORS: dict[str, selector.EntitySelector] = {
+    **SELECTORS,
+    CONF_THERMOSTATS: selector.EntitySelector(
+        selector.EntitySelectorConfig(domain=Platform.CLIMATE, multiple=True)
+    ),
+    CONF_ROOMS: selector.EntitySelector(
+        selector.EntitySelectorConfig(
+            domain=Platform.SENSOR, device_class="temperature", multiple=True
+        )
+    ),
+    CONF_TANK: _entity(Platform.SENSOR, "temperature"),
+    CONF_TANK_SETPOINT: _entity(Platform.NUMBER),
+}
+
+
+def entity_schema(values: dict[str, Any], kind: str) -> dict[vol.Marker, Any]:
+    """Fields for the entities of a ``kind``, filled with ``values``."""
+    house = kind == KIND_HOUSE
+    keys = HOUSE_ENTITY_KEYS if house else ENTITY_KEYS
+    required = HOUSE_REQUIRED if house else REQUIRED
+    selectors = HOUSE_SELECTORS if house else SELECTORS
     fields: dict[vol.Marker, Any] = {}
-    for key in ENTITY_KEYS:
+    for key in keys:
         default = values.get(key)
         marker: vol.Marker
-        if key in REQUIRED:
+        if key in required:
             marker = (
                 vol.Required(key, default=default) if default else vol.Required(key)
             )
         else:
             marker = vol.Optional(key, description={"suggested_value": default})
-        fields[marker] = SELECTORS[key]
+        fields[marker] = selectors[key]
     return fields
 
 
@@ -111,11 +153,26 @@ OPTION_SELECTORS: dict[str, Any] = {
 }
 
 
-def options_schema(values: dict[str, Any]) -> vol.Schema:
-    """Fields for the options, filled with ``values``."""
+HOUSE_OPTION_SELECTORS: dict[str, Any] = {
+    CONF_TANK_LITRES: _box(50, 3000, 10, "l"),
+    CONF_TAP_KWH: _box(0, 30, 0.5, "kWh"),
+    CONF_BACKUP: _box(10, 60, 1, "°C"),
+    CONF_MAX_HEAT: _box(1, 40, 0.5, "kW"),
+    CONF_EFFICIENCY: _box(20, 70, 1, "%"),
+    CONF_ROOM_LOW: _box(5, 25, 0.5, "°C"),
+    CONF_ROOM_HIGH: _box(15, 30, 0.5, "°C"),
+    CONF_SENSOR_MAX_AGE: _box(0, 720, 15, "min"),
+}
+
+
+def options_schema(values: dict[str, Any], kind: str) -> vol.Schema:
+    """Fields for the options of a ``kind``, filled with ``values``."""
+    house = kind == KIND_HOUSE
+    selectors = HOUSE_OPTION_SELECTORS if house else OPTION_SELECTORS
+    defaults = HOUSE_OPTIONS if house else DEFAULT_OPTIONS
     fields: dict[vol.Marker, Any] = {}
-    for key, field in OPTION_SELECTORS.items():
-        default = values.get(key, DEFAULT_OPTIONS[key])
+    for key, field in selectors.items():
+        default = values.get(key, defaults[key])
         fields[vol.Optional(key, default=default)] = field
     return vol.Schema(fields)
 
@@ -128,27 +185,72 @@ class HeatPumpPlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose the entities."""
+        """Choose the kind of heat pump."""
+        return self.async_show_menu(step_id="user", menu_options=[KIND_AIR, KIND_HOUSE])
+
+    async def async_step_house(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the entities of a house with a tank."""
+        if user_input is not None:
+            await self.async_set_unique_id(f"{KIND_HOUSE}_{user_input[CONF_TANK]}")
+            self._abort_if_unique_id_configured()
+            name = user_input.pop(CONF_NAME)
+            return self.async_create_entry(
+                title=name, data={CONF_KIND: KIND_HOUSE, **user_input}
+            )
+        default = "Husvärme" if self.hass.config.language == "sv" else "House heating"
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME, default=default): str,
+                **entity_schema({}, KIND_HOUSE),
+            }
+        )
+        return self.async_show_form(step_id=KIND_HOUSE, data_schema=schema)
+
+    async def async_step_air(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the entities of an air-to-air heat pump."""
         if user_input is not None:
             await self.async_set_unique_id(user_input[CONF_CLIMATE])
             self._abort_if_unique_id_configured()
             name = user_input.pop(CONF_NAME)
             return self.async_create_entry(title=name, data=user_input)
         schema = vol.Schema(
-            {vol.Required(CONF_NAME, default="Smart värme"): str, **entity_schema({})}
+            {
+                vol.Required(CONF_NAME, default="Smart värme"): str,
+                **entity_schema({}, KIND_AIR),
+            }
         )
-        return self.async_show_form(step_id="user", data_schema=schema)
+        return self.async_show_form(step_id=KIND_AIR, data_schema=schema)
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Change the entities."""
         entry = self._get_reconfigure_entry()
+        if entry.data.get(CONF_KIND) == KIND_HOUSE:
+            return await self.async_step_reconfigure_house()
         if user_input is not None:
             return self.async_update_reload_and_abort(entry, data=user_input)
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=vol.Schema(entity_schema(dict(entry.data))),
+            data_schema=vol.Schema(entity_schema(dict(entry.data), KIND_AIR)),
+        )
+
+    async def async_step_reconfigure_house(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the entities of a house."""
+        entry = self._get_reconfigure_entry()
+        if user_input is not None:
+            return self.async_update_reload_and_abort(
+                entry, data={CONF_KIND: KIND_HOUSE, **user_input}
+            )
+        return self.async_show_form(
+            step_id="reconfigure_house",
+            data_schema=vol.Schema(entity_schema(dict(entry.data), KIND_HOUSE)),
         )
 
     @staticmethod
@@ -165,8 +267,22 @@ class HeatPumpPlannerOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show or save the options."""
+        if self.config_entry.data.get(CONF_KIND) == KIND_HOUSE:
+            return await self.async_step_house()
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         return self.async_show_form(
-            step_id="init", data_schema=options_schema(dict(self.config_entry.options))
+            step_id="init",
+            data_schema=options_schema(dict(self.config_entry.options), KIND_AIR),
+        )
+
+    async def async_step_house(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show or save the options of a house."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        return self.async_show_form(
+            step_id=KIND_HOUSE,
+            data_schema=options_schema(dict(self.config_entry.options), KIND_HOUSE),
         )

@@ -107,3 +107,61 @@ FAN_ON_WATTS: Final = 50.0
 IDLE_WATTS: Final = 10.0
 RUNNING_WATTS: Final = 15.0
 POWER_HOLD: Final = timedelta(minutes=5)
+
+# --- A house with a water tank and room thermostats ---------------------------
+CONF_KIND: Final = "kind"  # entries from before 0.2 have none: air-to-air
+KIND_AIR: Final = "air"
+KIND_HOUSE: Final = "house"
+
+CONF_THERMOSTATS: Final = "thermostats"
+CONF_ROOMS: Final = "rooms"
+CONF_TANK: Final = "tank_temperature"
+CONF_TANK_SETPOINT: Final = "tank_setpoint"
+HOUSE_ENTITY_KEYS: Final = (
+    CONF_THERMOSTATS,
+    CONF_ROOMS,
+    CONF_TANK,
+    CONF_OUTDOOR,
+    CONF_PRICE,
+    CONF_WEATHER,
+    CONF_POWER,
+    CONF_TANK_SETPOINT,
+)
+
+CONF_TANK_LITRES: Final = "tank_litres"
+CONF_TAP_KWH: Final = "tap_water_kwh"
+CONF_BACKUP: Final = "backup_temperature"
+CONF_MAX_HEAT: Final = "max_heat_kw"
+CONF_EFFICIENCY: Final = "carnot_percent"
+CONF_ROOM_LOW: Final = "room_lowest"
+CONF_ROOM_HIGH: Final = "room_highest"
+HOUSE_OPTIONS: Final[dict[str, float | str]] = {
+    CONF_TANK_LITRES: 250,
+    CONF_TAP_KWH: 5,
+    CONF_BACKUP: 42,
+    CONF_MAX_HEAT: 6,
+    CONF_EFFICIENCY: 42,
+    CONF_ROOM_LOW: 20,
+    CONF_ROOM_HIGH: 24,
+    CONF_SENSOR_MAX_AGE: 90,
+}
+
+SET_CONTROL_ROOMS: Final = "control_rooms"
+SET_CONTROL_TANK: Final = "control_tank"
+SET_ROOM_BELOW: Final = "room_below"
+SET_ROOM_ABOVE: Final = "room_above"
+SET_TANK_MINIMUM: Final = "tank_minimum"
+SET_TANK_MAXIMUM: Final = "tank_maximum"
+HOUSE_SETTINGS: Final[dict[str, object]] = {
+    SET_CONTROL_ROOMS: False,  # observe only until switched on
+    SET_CONTROL_TANK: False,
+    SET_ROOM_BELOW: 0.5,
+    SET_ROOM_ABOVE: 0.5,
+    SET_TANK_MINIMUM: 48.0,
+    SET_TANK_MAXIMUM: 53.0,
+    SET_COMFORT_WEIGHT: 1.0,
+}
+ROOM_SHIFT_INTERVAL: Final = timedelta(minutes=30)  # between offset changes
+PLAN_MAX_AGE: Final = timedelta(hours=1)  # an older plan is not acted on
+TANK_RESEND: Final = timedelta(minutes=5)
+HEAT_SMOOTHING: Final = timedelta(hours=3)  # the tank evens out the charging

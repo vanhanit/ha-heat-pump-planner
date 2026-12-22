@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, tzinfo
 from typing import Any, Final
 
 from .decision import Action, Decision, Reason
+from .house import HousePlan
 from .planner import Mode, Plan
 
 TEXTS: Final[dict[str, dict[str, str]]] = {
@@ -38,6 +39,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "text_plan_off": "Av – nästa värme {when}, lägst {low}°",
         "text_plan_idle": "Ingen värme behövs de närmaste {hours} h (lägst {low}°)",
         "text_plan_infeasible": " ⚠️ klarar inte lägsta temperaturen",
+        "house_store": "Rummen lagrar värme ({offset}°)",
+        "house_hold": "Rummen håller sina börvärden",
+        "house_low": "Rummen sparar ({offset}°)",
+        "house_tank": "tanken till {target}°",
+        "house_wait": "tanken vilar (minst {target}°)",
         "notify_title": "Smart värme",
         "notify_on": "🔥 Värme PÅ ({setpoint}°)",
         "notify_off": "❄️ Värme AV efter {hours} h",
@@ -76,6 +82,11 @@ TEXTS: Final[dict[str, dict[str, str]]] = {
         "text_plan_off": "Off – next heat {when}, lowest {low}°",
         "text_plan_idle": "No heat needed for the next {hours} h (lowest {low}°)",
         "text_plan_infeasible": " ⚠️ cannot keep the minimum",
+        "house_store": "Rooms store heat ({offset}°)",
+        "house_hold": "Rooms hold their setpoints",
+        "house_low": "Rooms save ({offset}°)",
+        "house_tank": "tank to {target}°",
+        "house_wait": "tank rests (at least {target}°)",
         "notify_title": "Heat Pump Planner",
         "notify_on": "🔥 Heat ON ({setpoint}°)",
         "notify_off": "❄️ Heat OFF after {hours} h",
@@ -168,4 +179,25 @@ def decision_text(
     text = t[decision.reason].format(**values)
     if observing:
         text = t["observe"].format(verb=t[decision.action], text=text)
+    return text[:255]
+
+
+def house_text(plan: HousePlan | None, language: str, tz: tzinfo) -> str:
+    """One line about the house's hour, and when the rooms change next."""
+    t = _texts(language)
+    if plan is None or not plan.steps:
+        return t["text_plan_none"]
+    first = plan.steps[0]
+    offset = round(first.room_setpoint - plan.rooms.limits.target, 1)
+    key = "house_store" if offset > 0 else "house_low" if offset < 0 else "house_hold"
+    text = t[key].format(offset=f"{offset:+}")
+    change = next(
+        (s.start for s in plan.steps if s.room_setpoint != first.room_setpoint), None
+    )
+    if change:
+        text += f" → {_when(change, tz, language, first.start)}"
+    target = first.tank_target
+    text += ", " + t["house_wait" if target is None else "house_tank"].format(
+        target=f"{plan.tank.tank.minimum if target is None else target:g}"
+    )
     return text[:255]

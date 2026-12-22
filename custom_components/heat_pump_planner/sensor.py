@@ -16,8 +16,10 @@ from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .base import BaseCoordinator
 from .coordinator import HeatPumpConfigEntry, PlannerCoordinator, Snapshot
 from .entity import PlannerEntity
+from .house import HouseCoordinator, HouseSnapshot
 
 PARALLEL_UPDATES = 0
 
@@ -61,7 +63,7 @@ def _plan_attrs(c: PlannerCoordinator, d: Snapshot) -> dict[str, Any]:
     }
 
 
-def _model_attrs(c: PlannerCoordinator, d: Snapshot) -> dict[str, Any]:
+def _model_attrs(c: BaseCoordinator[Any], d: object) -> dict[str, Any]:
     memory = c.store.memory
     p = memory.params
     return {
@@ -168,6 +170,113 @@ SENSORS: tuple[PlannerSensorDescription, ...] = (
 )
 
 
+def _house_attrs(c: HouseCoordinator, d: HouseSnapshot) -> dict[str, Any]:
+    plan = d.plan
+    result: dict[str, Any] = {
+        "indoor": d.indoor,
+        "target": d.target,
+        "tank": d.tank,
+        "remembered_sensors": list(d.remembered),
+        "planned_at": d.plan_at.isoformat() if d.plan_at else None,
+    }
+    if plan is None:
+        return result
+    return result | {
+        "lowest": round(min(s.air for s in plan.steps), 1),
+        "highest": round(max(s.air for s in plan.steps), 1),
+        "cost_24h": round(plan.cost_within(24), 3),
+        # [start ms, room setpoint, air °C, tank target (null: rests), tank °C,
+        #  price c/kWh, predicted price, outdoor °C, floor kWh, tap kWh,
+        #  electricity kWh]
+        "plan": [
+            [
+                int(s.start.timestamp() * 1000),
+                round(s.room_setpoint, 1),
+                round(s.air, 1),
+                s.tank_target,
+                round(s.tank, 1),
+                round(s.price * 100, 2),
+                s.forecast,
+                round(s.outdoor, 1),
+                round(s.floor_heat_kwh, 2),
+                round(s.tap_heat_kwh, 2),
+                round(s.electricity_kwh, 2),
+            ]
+            for s in plan.steps
+        ],
+    }
+
+
+@dataclass(frozen=True, kw_only=True)
+class HouseSensorDescription(SensorEntityDescription):
+    """How to read a sensor from the house's snapshot."""
+
+    value: Callable[[HouseCoordinator, HouseSnapshot], Any]
+    attrs: Callable[[HouseCoordinator, HouseSnapshot], dict[str, Any]] | None = None
+
+
+def _house_temp(
+    key: str, value: Callable[[HouseCoordinator, HouseSnapshot], Any]
+) -> HouseSensorDescription:
+    return HouseSensorDescription(
+        key=key,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value=value,
+    )
+
+
+HOUSE_SENSORS: tuple[HouseSensorDescription, ...] = (
+    HouseSensorDescription(
+        key="plan", value=lambda c, d: d.plan_text, attrs=_house_attrs
+    ),
+    HouseSensorDescription(
+        key="room_offset",
+        device_class=SensorDeviceClass.TEMPERATURE_DELTA,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value=lambda c, d: d.room_offset,
+    ),
+    _house_temp("tank_target", lambda c, d: d.tank_target),
+    _house_temp("structure_temperature", lambda c, d: d.mass),
+    _house_temp("outdoor_temperature", lambda c, d: d.outdoor),
+    HouseSensorDescription(
+        key="planned_cost",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="EUR",
+        suggested_display_precision=2,
+        value=lambda c, d: None if d.plan is None else round(d.plan.cost_within(24), 3),
+    ),
+    HouseSensorDescription(
+        key="cop",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value=lambda c, d: d.cop,
+    ),
+    HouseSensorDescription(
+        key="heat_price",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="c/kWh",
+        suggested_display_precision=2,
+        value=lambda c, d: (
+            None if d.heat_price is None else round(d.heat_price * 100, 3)
+        ),
+    ),
+    HouseSensorDescription(
+        key="heat_loss",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="W/°C",
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda c, d: round(c.store.memory.params.loss * 1000, 1),
+        attrs=_model_attrs,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: HeatPumpConfigEntry,
@@ -175,10 +284,13 @@ async def async_setup_entry(
 ) -> None:
     """Add the sensors."""
     coordinator = entry.runtime_data
+    if isinstance(coordinator, HouseCoordinator):
+        async_add_entities(HouseSensor(coordinator, d) for d in HOUSE_SENSORS)
+        return
     async_add_entities(PlannerSensor(coordinator, d) for d in SENSORS)
 
 
-class PlannerSensor(PlannerEntity, SensorEntity):
+class PlannerSensor(PlannerEntity[PlannerCoordinator], SensorEntity):
     """A value of the planner."""
 
     entity_description: PlannerSensorDescription
@@ -186,6 +298,32 @@ class PlannerSensor(PlannerEntity, SensorEntity):
 
     def __init__(
         self, coordinator: PlannerCoordinator, description: PlannerSensorDescription
+    ) -> None:
+        """Create from a description."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> Any:
+        """Read the value."""
+        return self.entity_description.value(self.coordinator, self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Details, if any."""
+        if self.entity_description.attrs is None:
+            return None
+        return self.entity_description.attrs(self.coordinator, self.coordinator.data)
+
+
+class HouseSensor(PlannerEntity[HouseCoordinator], SensorEntity):
+    """A value of the house's plan."""
+
+    entity_description: HouseSensorDescription
+    _unrecorded_attributes = frozenset({"plan"})
+
+    def __init__(
+        self, coordinator: HouseCoordinator, description: HouseSensorDescription
     ) -> None:
         """Create from a description."""
         super().__init__(coordinator, description.key)

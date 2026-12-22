@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .coordinator import HeatPumpConfigEntry
+from .house import HouseCoordinator
 
 
 async def async_get_config_entry_diagnostics(
@@ -15,6 +16,16 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return what is needed to understand a decision."""
     coordinator = entry.runtime_data
+    if isinstance(coordinator, HouseCoordinator):
+        return {
+            "entities": dict(entry.data),
+            "options": dict(entry.options),
+            "memory": coordinator.store.memory.to_dict(),
+            "text": coordinator.data.plan_text,
+            "plan": [asdict(s) for s in coordinator.data.plan.steps]
+            if coordinator.data.plan
+            else None,
+        }
     snapshot = coordinator.data
     plan = snapshot.plan if snapshot else None
     return {

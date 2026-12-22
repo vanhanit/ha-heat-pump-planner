@@ -3,31 +3,10 @@
     "step": {
       "user": {
         "title": "Heat pump",
-        "description": "Pick the heat pump and the sensors it is planned with. It starts in observing mode: turn on Control when the plan looks right.",
-        "data": {
-          "name": "Name",
-          "climate": "Heat pump",
-          "power": "Power sensor",
-          "indoor": "Indoor temperature",
-          "price": "Electricity price",
-          "plug": "Socket",
-          "fan": "Room fan",
-          "indoor_humidity": "Indoor humidity",
-          "outdoor": "Outdoor temperature",
-          "weather": "Weather",
-          "door": "Door"
-        },
-        "data_description": {
-          "climate": "The air-to-air heat pump (climate entity).",
-          "power": "Power the heat pump draws, from its socket. Used to check that it really starts and to learn.",
-          "indoor": "A sensor in the heated room, away from the heat pump's air stream.",
-          "price": "A sensor with the attributes of the Nord Pool integration (raw_today, raw_tomorrow), for example Electricity Cost Tracker's price sensor, which also has a price forecast.",
-          "plug": "Smart plug of the heat pump; turned off while idle to save standby power.",
-          "fan": "A fan that spreads the heat; on while heating.",
-          "indoor_humidity": "For humidity protection.",
-          "outdoor": "Needed to learn the heat model. Sun on the sensor is corrected with the weather service.",
-          "weather": "Hourly and daily forecasts for the outdoor temperature ahead.",
-          "door": "Heating stops when it has been open for 5 minutes."
+        "description": "What does the heat pump heat?",
+        "menu_options": {
+          "air": "A room (air-to-air)",
+          "house": "A house, through a water tank"
         }
       },
       "reconfigure": {
@@ -55,6 +34,81 @@
           "outdoor": "Needed to learn the heat model. Sun on the sensor is corrected with the weather service.",
           "weather": "Hourly and daily forecasts for the outdoor temperature ahead.",
           "door": "Heating stops when it has been open for 5 minutes."
+        }
+      },
+      "air": {
+        "title": "Heat pump",
+        "description": "Pick the heat pump and the sensors it is planned with. It starts in observing mode: turn on Control when the plan looks right.",
+        "data": {
+          "name": "Name",
+          "climate": "Heat pump",
+          "power": "Power sensor",
+          "indoor": "Indoor temperature",
+          "price": "Electricity price",
+          "plug": "Socket",
+          "fan": "Room fan",
+          "indoor_humidity": "Indoor humidity",
+          "outdoor": "Outdoor temperature",
+          "weather": "Weather",
+          "door": "Door"
+        },
+        "data_description": {
+          "climate": "The air-to-air heat pump (climate entity).",
+          "power": "Power the heat pump draws, from its socket. Used to check that it really starts and to learn.",
+          "indoor": "A sensor in the heated room, away from the heat pump's air stream.",
+          "price": "A sensor with the attributes of the Nord Pool integration (raw_today, raw_tomorrow), for example Electricity Cost Tracker's price sensor, which also has a price forecast.",
+          "plug": "Smart plug of the heat pump; turned off while idle to save standby power.",
+          "fan": "A fan that spreads the heat; on while heating.",
+          "indoor_humidity": "For humidity protection.",
+          "outdoor": "Needed to learn the heat model. Sun on the sensor is corrected with the weather service.",
+          "weather": "Hourly and daily forecasts for the outdoor temperature ahead.",
+          "door": "Heating stops when it has been open for 5 minutes."
+        }
+      },
+      "house": {
+        "title": "House with a tank",
+        "description": "Pick the thermostats, the sensors and the tank. It starts in observing mode: turn on control of the rooms or the tank when the plan looks right.",
+        "data": {
+          "name": "Name",
+          "thermostats": "Room thermostats",
+          "rooms": "Room temperatures",
+          "tank_temperature": "Tank temperature",
+          "outdoor": "Outdoor temperature",
+          "price": "Electricity price",
+          "weather": "Weather",
+          "power": "Heat pump power",
+          "tank_setpoint": "Tank setpoint"
+        },
+        "data_description": {
+          "thermostats": "Their setpoints are shifted a little up or down from what you chose.",
+          "rooms": "One sensor per room; the plan uses the mean.",
+          "tank_temperature": "A sensor on the tank, or the heat pump's supply or return temperature.",
+          "power": "Electricity to the heat pump. Needed to learn the heat model.",
+          "tank_setpoint": "Number entity that sets how hot the heat pump makes the tank. Leave empty to control only the rooms.",
+          "price": "A price sensor with raw_today and raw_tomorrow.",
+          "weather": "Forecast of the outdoor temperature."
+        }
+      },
+      "reconfigure_house": {
+        "title": "Change entities",
+        "data": {
+          "thermostats": "Room thermostats",
+          "rooms": "Room temperatures",
+          "tank_temperature": "Tank temperature",
+          "outdoor": "Outdoor temperature",
+          "price": "Electricity price",
+          "weather": "Weather",
+          "power": "Heat pump power",
+          "tank_setpoint": "Tank setpoint"
+        },
+        "data_description": {
+          "thermostats": "Their setpoints are shifted a little up or down from what you chose.",
+          "rooms": "One sensor per room; the plan uses the mean.",
+          "tank_temperature": "A sensor on the tank, or the heat pump's supply or return temperature.",
+          "power": "Electricity to the heat pump. Needed to learn the heat model.",
+          "tank_setpoint": "Number entity that sets how hot the heat pump makes the tank. Leave empty to control only the rooms.",
+          "price": "A price sensor with raw_today and raw_tomorrow.",
+          "weather": "Forecast of the outdoor temperature."
         }
       }
     },
@@ -93,6 +147,24 @@
           "post_run_minutes": "Minutes of fan-only after a stop, if the heat pump has fan mode.",
           "sensor_max_age_minutes": "A sensor that stops reporting or is unknown after a restart is read as its last value for this long."
         }
+      },
+      "house": {
+        "title": "House and tank",
+        "data": {
+          "tank_litres": "Tank volume",
+          "tap_water_kwh": "Tap water heat per day",
+          "backup_temperature": "Immersion heater starts below",
+          "max_heat_kw": "Highest heat output",
+          "carnot_percent": "Heat pump efficiency",
+          "room_lowest": "Lowest room setpoint",
+          "room_highest": "Highest room setpoint",
+          "sensor_max_age_minutes": "Longest time to use a last value"
+        },
+        "data_description": {
+          "carnot_percent": "Share of the theoretical (Carnot) COP that the heat pump reaches.",
+          "room_lowest": "The plan never asks a room for less.",
+          "room_highest": "The plan never asks a room for more."
+        }
       }
     }
   },
@@ -124,6 +196,12 @@
       },
       "heat_loss": {
         "name": "Heat loss"
+      },
+      "room_offset": {
+        "name": "Room offset"
+      },
+      "tank_target": {
+        "name": "Tank target"
       }
     },
     "binary_sensor": {
@@ -143,6 +221,12 @@
       },
       "humidity_guard": {
         "name": "Humidity protection"
+      },
+      "control_rooms": {
+        "name": "Control rooms"
+      },
+      "control_tank": {
+        "name": "Control tank"
       }
     },
     "number": {
@@ -163,6 +247,18 @@
       },
       "max_humidity": {
         "name": "Max indoor humidity"
+      },
+      "room_below": {
+        "name": "Rooms may be cooler by"
+      },
+      "room_above": {
+        "name": "Rooms may be warmer by"
+      },
+      "tank_minimum": {
+        "name": "Tank minimum"
+      },
+      "tank_maximum": {
+        "name": "Tank maximum"
       }
     },
     "datetime": {
