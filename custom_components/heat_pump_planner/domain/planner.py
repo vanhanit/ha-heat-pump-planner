@@ -65,6 +65,7 @@ class Limits:
     target: float  # wanted; below it costs comfort
     upper: float  # never store heat above this
     lowest_hold: float = -math.inf  # the heat pump cannot hold the air lower
+    soft_margin: float = SOFT_MARGIN  # no comfort cost this far below the target
 
     def __post_init__(self) -> None:
         """Keep the limits in order."""
@@ -232,7 +233,7 @@ class _Model:
             result.output_share, self.machine.part_load_bonus
         )
         electricity = np.asarray(result.heat_kwh / cop, dtype=float)
-        deficit = np.maximum(limits.target - SOFT_MARGIN - new_air, 0.0)
+        deficit = np.maximum(limits.target - limits.soft_margin - new_air, 0.0)
         penalty = self.comfort_price * hour.hours * (deficit + 0.5 * deficit**2)
         penalty = penalty + np.where(new_air < limits.minimum, BIG, 0.0)
         if mode is not Mode.OFF:
