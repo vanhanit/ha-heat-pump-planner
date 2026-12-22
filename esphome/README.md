@@ -87,7 +87,7 @@ To go back, turn BMS control off in the EcoLogic **first**, then `enable`.
 
 The EcoLogic S runs the charge pump at 25 % while waiting, 100 % in a defrost
 and otherwise at one fixed speed (38 % here). That speed suits the compressor's
-lowest output, but not the hour after a defrost, when the compressor runs three
+lowest output, but not the half hour after a defrost, when the compressor runs three
 times as fast and the temperature difference reaches 12 °C.
 
 `charge_pump` calculates the difference that costs the least electricity,
