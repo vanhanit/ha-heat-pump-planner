@@ -82,3 +82,36 @@ Switch over in daylight, with somebody at the heat pump:
 4. Shut Home Assistant down for 20 minutes and see that the heat pump goes on.
 
 To go back, turn BMS control off in the EcoLogic **first**, then `enable`.
+
+# charge_pump: the charge pump at the best temperature difference
+
+The EcoLogic S runs the charge pump at 25 % while waiting, 100 % in a defrost
+and otherwise at one fixed speed (38 % here). That speed suits the compressor's
+lowest output, but not the hour after a defrost, when the compressor runs three
+times as fast and the temperature difference reaches 12 °C.
+
+`charge_pump` calculates the difference that costs the least electricity,
+compressor and pump together, and the pump speed that gives it. It uses only
+values on the ESP. No Modbus register can set the pump speed (62107 is
+read-only), so to act on it the ESP must drive the pump's iPWM wire.
+
+- **Heating:** adjusts every 30 s, faster up than down, never under
+  `lowest_command`.
+- **Defrost, waiting, alarm, lost Modbus:** the relay lets go and the heat
+  pump's own signal reaches the pump. The defrost's 100 % is never the ESP's job.
+
+Without `pwm` and `relay` it only shows what it would do.
+
+## Wiring, when it should drive the pump
+
+Switch off the power first. Three parts between the EcoLogic and the Wilo Para:
+
+- A **changeover relay** on the PWM input wire (brown). At rest it connects the
+  EcoLogic's wire to the pump, so a dead or restarting ESP changes nothing.
+- A **transistor stage** for the ESP's signal: the pump wants 4 to 24 V, the ESP
+  gives 3.3 V. Wilo recommends 24 V, a 2.2 kohm pull-up and 100 ohm in series.
+  The transistor inverts, so set `inverted: true` on the PWM output.
+- **Common** (blue or grey) joined to the ESP's ground. Cable at most 3 m.
+
+On iPWM1 a constantly low wire is full speed and a constantly high one stops the
+pump. Pull the transistor's base up, so that a silent ESP means full speed.

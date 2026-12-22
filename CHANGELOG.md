@@ -5,6 +5,7 @@
 - New kind of heat pump: *a house, through a water tank*. It plans the room thermostats and the tank temperature from prices, weather and a learned heat model, and can control each separately. Both start off (observing).
 - Adding the integration first asks what the heat pump heats. Existing entries keep working unchanged.
 - `esphome/`: a tank controller for an ESP32 on a CTC EcoLogic S. The planner sends it the hours ahead (*Tank strategy action*); it keeps running by its own rules when Home Assistant or WiFi is away.
+- `esphome/`: a charge pump controller that finds the temperature difference with the lowest electricity use, on the ESP alone.
 
 ## 0.1.6
 
