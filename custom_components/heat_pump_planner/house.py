@@ -30,6 +30,7 @@ from .const import (
     CONF_ROOM_LOW,
     CONF_ROOMS,
     CONF_TANK,
+    CONF_TANK_ACTION,
     CONF_TANK_LITRES,
     CONF_TANK_SETPOINT,
     CONF_TAP_KWH,
@@ -48,6 +49,8 @@ from .const import (
     SET_ROOM_BELOW,
     SET_TANK_MAXIMUM,
     SET_TANK_MINIMUM,
+    STRATEGY_HOURS,
+    STRATEGY_INTERVAL,
     TANK_RESEND,
 )
 from .domain.cop import WaterCop
@@ -135,6 +138,7 @@ class HouseCoordinator(BaseCoordinator[HouseSnapshot]):
         self._offset_at: datetime | None = None
         self._tank_sent: tuple[float, datetime] | None = None
         self._tank_controlled = False
+        self._strategy_sent: tuple[datetime | None, datetime] | None = None
 
     @property
     def thermostats(self) -> list[str]:
@@ -244,7 +248,7 @@ class HouseCoordinator(BaseCoordinator[HouseSnapshot]):
             # A paused heat pump is asked for the minimum, not for nothing:
             # the tank cools as planned, but never into cold tap water.
             tank_target = plan.tank_target_now or plan.tank.tank.minimum
-        self._act(now, offset, tank_target)
+        self._act(now, plan, offset, tank_target)
 
         cop = None
         if outdoor is not None:
@@ -348,11 +352,19 @@ class HouseCoordinator(BaseCoordinator[HouseSnapshot]):
     # --- acting --------------------------------------------------------------
 
     def _act(
-        self, now: datetime, offset: float | None, tank_target: float | None
+        self,
+        now: datetime,
+        plan: HousePlan | None,
+        offset: float | None,
+        tank_target: float | None,
     ) -> None:
         if self._action and not self._action.done():
             return
-        jobs = [*self._room_jobs(now, offset), *self._tank_jobs(now, tank_target)]
+        jobs = [
+            *self._room_jobs(now, offset),
+            *self._strategy_jobs(now, plan),
+            *self._tank_jobs(now, tank_target),
+        ]
         if jobs:
             self._action = self.config_entry.async_create_background_task(
                 self.hass, self._async_run(jobs), f"{DOMAIN} house control"
@@ -398,6 +410,43 @@ class HouseCoordinator(BaseCoordinator[HouseSnapshot]):
         if memory.thermostats != before:
             self.store.save()
         return jobs
+
+    def _strategy_jobs(
+        self, now: datetime, plan: HousePlan | None
+    ) -> list[Coroutine[Any, Any, None]]:
+        """Hand the hours ahead to a controller that follows them on its own.
+
+        Nothing is sent without a fresh plan: the controller then keeps the
+        last one to its end and goes on by its own rules. Turning control off
+        clears it.
+        """
+        name = str(self.conf.get(CONF_TANK_ACTION) or "").strip()
+        domain, _, service = name.partition(".")
+        if not service or not self.hass.services.has_service(domain, service):
+            return []
+        if not self.settings[SET_CONTROL_TANK]:
+            if self._strategy_sent is None:
+                return []
+            self._strategy_sent = None
+            return [self._send_strategy(domain, service, now, [])]
+        if plan is None or not plan.steps:
+            return []
+        sent = self._strategy_sent
+        if sent and (sent[0] == self._plan_at or now - sent[1] < STRATEGY_INTERVAL):
+            return []
+        self._strategy_sent = (self._plan_at, now)
+        start, targets = plan.strategy(STRATEGY_HOURS)
+        return [self._send_strategy(domain, service, start, targets)]
+
+    async def _send_strategy(
+        self, domain: str, service: str, start: datetime, targets: list[float]
+    ) -> None:
+        await self.hass.services.async_call(
+            domain,
+            service,
+            {"start": int(start.timestamp()), "step_minutes": 60, "targets": targets},
+            blocking=True,
+        )
 
     def _tank_jobs(
         self, now: datetime, wanted: float | None

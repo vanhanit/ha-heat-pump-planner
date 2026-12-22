@@ -46,6 +46,7 @@ from .const import (
     CONF_SENSOR_MAX_AGE,
     CONF_START_LOSS,
     CONF_TANK,
+    CONF_TANK_ACTION,
     CONF_TANK_LITRES,
     CONF_TANK_SETPOINT,
     CONF_TAP_KWH,
@@ -91,7 +92,7 @@ SELECTORS: dict[str, selector.EntitySelector] = {
 }
 
 
-HOUSE_SELECTORS: dict[str, selector.EntitySelector] = {
+HOUSE_SELECTORS: dict[str, Any] = {
     **SELECTORS,
     CONF_THERMOSTATS: selector.EntitySelector(
         selector.EntitySelectorConfig(domain=Platform.CLIMATE, multiple=True)
@@ -103,6 +104,7 @@ HOUSE_SELECTORS: dict[str, selector.EntitySelector] = {
     ),
     CONF_TANK: _entity(Platform.SENSOR, "temperature"),
     CONF_TANK_SETPOINT: _entity(Platform.NUMBER),
+    CONF_TANK_ACTION: selector.TextSelector(),
 }
 
 
@@ -111,7 +113,7 @@ def entity_schema(values: dict[str, Any], kind: str) -> dict[vol.Marker, Any]:
     house = kind == KIND_HOUSE
     keys = HOUSE_ENTITY_KEYS if house else ENTITY_KEYS
     required = HOUSE_REQUIRED if house else REQUIRED
-    selectors = HOUSE_SELECTORS if house else SELECTORS
+    selectors: dict[str, Any] = HOUSE_SELECTORS if house else SELECTORS
     fields: dict[vol.Marker, Any] = {}
     for key in keys:
         default = values.get(key)

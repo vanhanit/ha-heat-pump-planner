@@ -77,7 +77,8 @@
           "price": "Elpris",
           "weather": "Väder",
           "power": "Värmepumpens effekt",
-          "tank_setpoint": "Tankens börvärde"
+          "tank_setpoint": "Tankens börvärde",
+          "tank_action": "Åtgärd för tankens strategi"
         },
         "data_description": {
           "thermostats": "Deras börvärden flyttas lite upp eller ner från det du valt.",
@@ -86,7 +87,8 @@
           "power": "El till värmepumpen. Behövs för att lära värmemodellen.",
           "tank_setpoint": "Nummer-entitet som bestämmer hur varm tanken görs. Lämna tomt för att bara styra rummen.",
           "price": "En prissensor med raw_today och raw_tomorrow.",
-          "weather": "Prognos för utetemperaturen."
+          "weather": "Prognos för utetemperaturen.",
+          "tank_action": "ESPHome-åtgärd som tar emot timmarna framåt, till exempel esphome.heatpump_controller_set_strategy. Styrenheten fortsätter då att ladda enligt planen, och därefter enligt egna regler, även när Home Assistant är nere. Används i stället för tankens börvärde."
         }
       },
       "reconfigure_house": {
@@ -99,7 +101,8 @@
           "price": "Elpris",
           "weather": "Väder",
           "power": "Värmepumpens effekt",
-          "tank_setpoint": "Tankens börvärde"
+          "tank_setpoint": "Tankens börvärde",
+          "tank_action": "Åtgärd för tankens strategi"
         },
         "data_description": {
           "thermostats": "Deras börvärden flyttas lite upp eller ner från det du valt.",
@@ -108,7 +111,8 @@
           "power": "El till värmepumpen. Behövs för att lära värmemodellen.",
           "tank_setpoint": "Nummer-entitet som bestämmer hur varm tanken görs. Lämna tomt för att bara styra rummen.",
           "price": "En prissensor med raw_today och raw_tomorrow.",
-          "weather": "Prognos för utetemperaturen."
+          "weather": "Prognos för utetemperaturen.",
+          "tank_action": "ESPHome-åtgärd som tar emot timmarna framåt, till exempel esphome.heatpump_controller_set_strategy. Styrenheten fortsätter då att ladda enligt planen, och därefter enligt egna regler, även när Home Assistant är nere. Används i stället för tankens börvärde."
         }
       }
     },

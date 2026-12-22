@@ -103,6 +103,15 @@ class HousePlan:
         """Charge temperature for this hour; None means block the heat pump."""
         return self.steps[0].tank_target if self.steps else None
 
+    def strategy(self, hours: int) -> tuple[datetime, list[float]]:
+        """Return the first full hour and the tank targets from it, 0 for rest.
+
+        For a controller that keeps the plan and follows it on its own.
+        """
+        start = self.steps[0].start.replace(minute=0, second=0, microsecond=0)
+        targets = [0.0 if s.tank_target is None else s.tank_target for s in self.steps]
+        return start, targets[:hours]
+
     def cost_within(self, hours: float) -> float:
         """Electricity cost (EUR) of the first ``hours``."""
         return self.tank.cost_within(hours)

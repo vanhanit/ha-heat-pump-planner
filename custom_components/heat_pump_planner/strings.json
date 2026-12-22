@@ -77,7 +77,8 @@
           "price": "Electricity price",
           "weather": "Weather",
           "power": "Heat pump power",
-          "tank_setpoint": "Tank setpoint"
+          "tank_setpoint": "Tank setpoint",
+          "tank_action": "Tank strategy action"
         },
         "data_description": {
           "thermostats": "Their setpoints are shifted a little up or down from what you chose.",
@@ -86,7 +87,8 @@
           "power": "Electricity to the heat pump. Needed to learn the heat model.",
           "tank_setpoint": "Number entity that sets how hot the heat pump makes the tank. Leave empty to control only the rooms.",
           "price": "A price sensor with raw_today and raw_tomorrow.",
-          "weather": "Forecast of the outdoor temperature."
+          "weather": "Forecast of the outdoor temperature.",
+          "tank_action": "ESPHome action that takes the hours ahead, for example esphome.heatpump_controller_set_strategy. The controller then keeps charging by the plan, and by its own rules after it, also when Home Assistant is down. Use instead of a tank setpoint."
         }
       },
       "reconfigure_house": {
@@ -99,7 +101,8 @@
           "price": "Electricity price",
           "weather": "Weather",
           "power": "Heat pump power",
-          "tank_setpoint": "Tank setpoint"
+          "tank_setpoint": "Tank setpoint",
+          "tank_action": "Tank strategy action"
         },
         "data_description": {
           "thermostats": "Their setpoints are shifted a little up or down from what you chose.",
@@ -108,7 +111,8 @@
           "power": "Electricity to the heat pump. Needed to learn the heat model.",
           "tank_setpoint": "Number entity that sets how hot the heat pump makes the tank. Leave empty to control only the rooms.",
           "price": "A price sensor with raw_today and raw_tomorrow.",
-          "weather": "Forecast of the outdoor temperature."
+          "weather": "Forecast of the outdoor temperature.",
+          "tank_action": "ESPHome action that takes the hours ahead, for example esphome.heatpump_controller_set_strategy. The controller then keeps charging by the plan, and by its own rules after it, also when Home Assistant is down. Use instead of a tank setpoint."
         }
       }
     },

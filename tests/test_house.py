@@ -195,6 +195,42 @@ async def test_tank_is_charged_before_a_peak_within_the_numbers_range(
     assert calls[-1] == (TANK_NUMBER, 48.0)
 
 
+async def test_the_strategy_is_handed_over_and_cleared(
+    hass: HomeAssistant, calls: list[Any], freezer: Any
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    async def strategy(call: ServiceCall) -> None:
+        sent.append(dict(call.data))
+
+    hass.services.async_register("esphome", "hp_set_strategy", strategy)
+    data = {k: v for k, v in DATA.items() if k != "tank_setpoint"}
+    data["tank_action"] = "esphome.hp_set_strategy"
+    house = MockConfigEntry(
+        domain=DOMAIN, title="House", data={"kind": "house", **data}, unique_id="s"
+    )
+    set_states(hass, BEFORE_PEAK)
+    await setup_entry(hass, house)
+    assert sent == []
+    await switch(hass, house, "control_tank", True)
+    await refresh(hass, house)
+    assert len(sent) == 1
+    assert sent[0]["start"] == int(NOW.replace(minute=0).timestamp())
+    assert sent[0]["step_minutes"] == 60
+    targets = sent[0]["targets"]
+    assert targets[3] == 53.0  # 13:00, before the peak
+    assert 0.0 in targets[4:9]  # rests in it
+    freezer.move_to(NOW + timedelta(minutes=20))
+    await refresh(hass, house)
+    assert len(sent) == 2
+    hass.states.async_set("sensor.tank", "unavailable")
+    freezer.move_to(NOW + timedelta(hours=4))
+    await refresh(hass, house)
+    assert len(sent) == 2  # no plan: the controller keeps what it has
+    await switch(hass, house, "control_tank", False)
+    assert sent[-1]["targets"] == []
+
+
 async def test_learns_from_history(hass: HomeAssistant, house: MockConfigEntry) -> None:
     set_states(hass, IN_PEAK)
     await setup_entry(hass, house)

@@ -117,6 +117,7 @@ CONF_THERMOSTATS: Final = "thermostats"
 CONF_ROOMS: Final = "rooms"
 CONF_TANK: Final = "tank_temperature"
 CONF_TANK_SETPOINT: Final = "tank_setpoint"
+CONF_TANK_ACTION: Final = "tank_action"  # takes hours ahead, see esphome/
 HOUSE_ENTITY_KEYS: Final = (
     CONF_THERMOSTATS,
     CONF_ROOMS,
@@ -126,6 +127,7 @@ HOUSE_ENTITY_KEYS: Final = (
     CONF_WEATHER,
     CONF_POWER,
     CONF_TANK_SETPOINT,
+    CONF_TANK_ACTION,
 )
 
 CONF_TANK_LITRES: Final = "tank_litres"
@@ -163,5 +165,7 @@ HOUSE_SETTINGS: Final[dict[str, object]] = {
 }
 ROOM_SHIFT_INTERVAL: Final = timedelta(minutes=30)  # between offset changes
 PLAN_MAX_AGE: Final = timedelta(hours=1)  # an older plan is not acted on
+STRATEGY_HOURS: Final = 48
+STRATEGY_INTERVAL: Final = timedelta(minutes=15)
 TANK_RESEND: Final = timedelta(minutes=5)
 HEAT_SMOOTHING: Final = timedelta(hours=3)  # the tank evens out the charging

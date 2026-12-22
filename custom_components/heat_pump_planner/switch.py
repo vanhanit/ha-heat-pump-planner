@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .base import BaseCoordinator
 from .const import (
+    CONF_TANK_ACTION,
     CONF_TANK_SETPOINT,
     SET_COMFORT,
     SET_CONTROL,
@@ -34,7 +35,8 @@ async def async_setup_entry(
     keys: tuple[str, ...] = (SET_CONTROL, SET_COMFORT, SET_HUMIDITY_GUARD)
     if isinstance(coordinator, HouseCoordinator):
         keys = (SET_CONTROL_ROOMS,)
-        if coordinator.conf.get(CONF_TANK_SETPOINT):
+        conf = coordinator.conf
+        if conf.get(CONF_TANK_SETPOINT) or conf.get(CONF_TANK_ACTION):
             keys += (SET_CONTROL_TANK,)
     async_add_entities(SettingSwitch(coordinator, key) for key in keys)
 
