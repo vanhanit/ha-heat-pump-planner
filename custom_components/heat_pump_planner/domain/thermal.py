@@ -52,6 +52,11 @@ class ThermalParams:
 DEFAULT_PARAMS: Final = ThermalParams(
     air_capacity=1.0, mass_capacity=7.8, loss=0.078, coupling=0.82
 )
+# A house with floor heating on timber joists: 45 kWh a day at 21 °C over the
+# outdoors (Dec 2026); little thermal mass, so the rooms react within hours.
+HOUSE_PARAMS: Final = ThermalParams(
+    air_capacity=2.0, mass_capacity=12.0, loss=0.085, coupling=1.2
+)
 
 
 @dataclass(frozen=True, slots=True)

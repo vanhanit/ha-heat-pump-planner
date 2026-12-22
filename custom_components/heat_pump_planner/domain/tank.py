@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import IntEnum
 from typing import Final
 
@@ -79,7 +80,7 @@ class WaterHeatPump:
 class TankStep:
     """One hour of the tank plan."""
 
-    start: object
+    start: datetime
     hours: float
     mode: TankMode
     target: float | None  # what the heat pump aims at; None when blocked
@@ -147,8 +148,7 @@ class _Model:
             heat = np.clip(wanted, 0.0, pump.max_heat * hour.hours)
         after = temp + (heat - need) / tank.capacity
         supply = np.maximum(temp, after) + pump.supply_above_tank
-        cop = np.array([pump.cop(hour.outdoor, s) for s in np.ravel(supply)])
-        electricity = heat / cop.reshape(np.shape(heat))
+        electricity = heat / pump.cop.many(hour.outdoor, supply)
         # Below the backup temperature the immersion heater tops up at COP 1.
         short = np.maximum(tank.backup - after, 0.0) * tank.capacity
         electricity = electricity + short

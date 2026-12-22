@@ -164,7 +164,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             return
         rows = await async_history_rows(
             self.hass,
-            self.conf[CONF_INDOOR],
+            self.indoor_entities,
             outdoor,
             self.conf[CONF_POWER],
             now - timedelta(days=FIT_DAYS),

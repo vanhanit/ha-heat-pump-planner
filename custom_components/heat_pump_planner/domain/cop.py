@@ -85,9 +85,13 @@ class WaterCop:
 
     def __call__(self, outdoor: float, supply: float) -> float:
         """COP when heating water to ``supply`` °C at ``outdoor`` °C."""
-        lift = max(supply - outdoor, 5.0)
+        return float(self.many(outdoor, np.asarray(supply, dtype=float)))
+
+    def many(self, outdoor: float, supply: NDArray[np.float64]) -> NDArray[np.float64]:
+        """COP for several supply temperatures."""
+        lift = np.maximum(supply - outdoor, 5.0)
         cop = self.efficiency * (supply + KELVIN) / lift
-        return float(min(max(cop, WATER_COP_LOW), WATER_COP_HIGH))
+        return np.asarray(np.clip(cop, WATER_COP_LOW, WATER_COP_HIGH), dtype=float)
 
     def curve(self, supply: float, scale: float = 1.0) -> CopCurve:
         """Return the COP over outdoor temperature at a fixed ``supply``."""

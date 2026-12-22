@@ -63,9 +63,22 @@ class FitResult:
     accepted: bool
 
 
-def make_segments(rows: Sequence[Row], step: timedelta, cop: CopCurve) -> list[Segment]:
-    """Cut the history at gaps and where the indoor sensor was stuck."""
-    good = _drop_stale(rows, step)
+def make_segments(
+    rows: Sequence[Row],
+    step: timedelta,
+    cop: CopCurve,
+    *,
+    stale: timedelta = STALE_SPAN,
+    smooth: timedelta | None = None,
+    other_heat_kw: float = 0.0,
+) -> list[Segment]:
+    """Cut the history at gaps and where the indoor sensor was stuck.
+
+    ``smooth`` spreads the heat over that long, for a heat pump that charges
+    a tank in bursts while the floor heats evenly. ``other_heat_kw`` is the
+    mean heat that does not reach the rooms (tap water).
+    """
+    good = _drop_stale(rows, step, stale)
     segments: list[Segment] = []
     current: list[Row] = []
 
@@ -74,6 +87,9 @@ def make_segments(rows: Sequence[Row], step: timedelta, cop: CopCurve) -> list[S
             outdoor = np.array([r.outdoor for r in current], dtype=float)
             power = np.array([r.power_kw for r in current], dtype=float)
             heat = np.where(power > RUNNING_KW, power * cop.many(outdoor), 0.0)
+            if smooth:
+                heat = _moving_mean(heat, max(1, round(smooth / step)))
+            heat = np.maximum(heat - other_heat_kw, 0.0)
             segments.append(
                 Segment(
                     np.array([r.indoor for r in current], dtype=float), outdoor, heat
@@ -92,10 +108,20 @@ def make_segments(rows: Sequence[Row], step: timedelta, cop: CopCurve) -> list[S
     return segments
 
 
-def _drop_stale(rows: Sequence[Row], step: timedelta) -> list[Row | None]:
+def _moving_mean(values: NDArray[np.float64], count: int) -> NDArray[np.float64]:
+    """Mean of the last ``count`` values (fewer at the start)."""
+    total = np.cumsum(np.concatenate(([0.0], values)))
+    end = np.arange(1, len(values) + 1)
+    begin = np.maximum(end - count, 0)
+    return np.asarray((total[end] - total[begin]) / (end - begin), dtype=float)
+
+
+def _drop_stale(
+    rows: Sequence[Row], step: timedelta, stale: timedelta
+) -> list[Row | None]:
     """Rows with all values; ``None`` where a gap or a stuck sensor is."""
     result: list[Row | None] = []
-    run = max(2, int(STALE_SPAN / step))
+    run = max(2, int(stale / step))
     ordered = sorted(rows, key=lambda r: r.start)
     index = 0
     while index < len(ordered):
@@ -151,8 +177,16 @@ def fit_params(
     start: ThermalParams,
     step_hours: float,
     max_iterations: int = 600,
+    *,
+    prior: ThermalParams | None = None,
+    prior_weight: float = 0.0,
 ) -> FitResult:
-    """Find the model that best follows the measured history."""
+    """Find the model that best follows the measured history.
+
+    A house kept at a steady temperature says little about how much heat it
+    stores. ``prior_weight`` (°C² per squared log unit) then keeps the values
+    the history cannot tell near ``prior``.
+    """
     hours = sum(len(s.indoor) for s in segments) * step_hours
     if not segments:
         return FitResult(start, math.inf, 0.0, accepted=False)
@@ -162,11 +196,15 @@ def fit_params(
         return float(np.mean(errors**2)) if errors.size else math.inf
 
     x0 = np.log([getattr(start, name) for name in FIELDS])
-    best = nelder_mead(cost, x0, max_iterations=max_iterations)
+    centre = np.log([getattr(prior or start, name) for name in FIELDS])
+
+    def objective(x: NDArray[np.float64]) -> float:
+        return cost(x) + prior_weight * float(np.sum((x - centre) ** 2))
+
+    best = nelder_mead(objective, x0, max_iterations=max_iterations)
     params = _to_params(best)
     rmse = math.sqrt(cost(best))
-    start_rmse = math.sqrt(cost(x0))
-    accepted = rmse <= MAX_RMSE and rmse <= start_rmse + 1e-9
+    accepted = rmse <= MAX_RMSE and objective(best) <= objective(x0) + 1e-9
     return FitResult(params, rmse, hours, accepted)
 
 

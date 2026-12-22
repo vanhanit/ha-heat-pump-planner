@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -38,14 +39,19 @@ def _means(rows: list[dict[str, Any]], scale: float = 1.0) -> dict[datetime, flo
 
 async def async_history_rows(
     hass: HomeAssistant,
-    indoor: str,
+    indoor: Sequence[str],
     outdoor: str,
     power: str,
     start: datetime,
     end: datetime,
 ) -> list[Row]:
-    """5-minute means of indoor, outdoor and heat-pump power."""
-    ids = {indoor, outdoor, power}
+    """5-minute means of indoor, outdoor and heat-pump power.
+
+    Indoor is the mean of the ``indoor`` sensors. Those without any history
+    in the period are left out; the others must all have a value, or the mean
+    would jump when one drops out.
+    """
+    ids = {*indoor, outdoor, power}
     stats: dict[str, list[Any]] = await get_instance(hass).async_add_executor_job(
         statistics_during_period,
         hass,
@@ -58,7 +64,9 @@ async def async_history_rows(
     )
     state = hass.states.get(power)
     scale = power_scale(state.attributes.get("unit_of_measurement") if state else None)
-    indoor_m = _means(stats.get(indoor, []))
+    rooms = [m for m in (_means(stats.get(i, [])) for i in indoor) if m]
+    common = set.intersection(*(set(m) for m in rooms)) if rooms else set()
+    indoor_m = {t: sum(m[t] for m in rooms) / len(rooms) for t in common}
     outdoor_m = _means(stats.get(outdoor, []))
     power_m = _means(stats.get(power, []), scale)
     moments = sorted(set(indoor_m) | set(outdoor_m) | set(power_m))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
@@ -11,6 +12,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SETTINGS, DOMAIN, STORAGE_VERSION
 from .domain.thermal import DEFAULT_PARAMS, ThermalParams
+from .domain.thermostat import Thermostat
 
 SAVE_DELAY = 5
 
@@ -34,6 +36,16 @@ def _readings(value: Any) -> dict[str, tuple[float, datetime]]:
         number, at = item[0], _time(item[1])
         if isinstance(number, int | float) and at is not None:
             result[str(entity)] = (float(number), at)
+    return result
+
+
+def _thermostats(value: Any) -> dict[str, Thermostat]:
+    result: dict[str, Thermostat] = {}
+    for entity, item in (value if isinstance(value, dict) else {}).items():
+        try:
+            result[str(entity)] = Thermostat(**item)
+        except TypeError:
+            continue
     return result
 
 
@@ -62,6 +74,8 @@ class Memory:
     comfort_since: datetime | None = None
     # last good value of each sensor and when it was reported
     readings: dict[str, tuple[float, datetime]] = field(default_factory=dict)
+    # thermostats the planner has shifted, to give them back to the user
+    thermostats: dict[str, Thermostat] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-safe dict."""
@@ -87,18 +101,24 @@ class Memory:
                 entity: [value, at.isoformat()]
                 for entity, (value, at) in self.readings.items()
             },
+            "thermostats": {e: asdict(t) for e, t in self.thermostats.items()},
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Memory:
+    def from_dict(
+        cls,
+        data: dict[str, Any],
+        defaults: Mapping[str, Any] = DEFAULT_SETTINGS,
+        default_params: ThermalParams = DEFAULT_PARAMS,
+    ) -> Memory:
         """Read a stored dict; unknown or broken values fall back to defaults."""
-        settings = dict(DEFAULT_SETTINGS)
+        settings = dict(defaults)
         settings.update(data.get("settings") or {})
         settings["arrival"] = _time(settings.get("arrival"))
         try:
             params = ThermalParams(**data["params"])
         except (KeyError, TypeError, ValueError):
-            params = DEFAULT_PARAMS
+            params = default_params
         fit_data = dict(data.get("fit") or {})
         fit = FitInfo(
             at=_time(fit_data.get("at")),
@@ -118,23 +138,31 @@ class Memory:
             setpoint_changed=_time(data.get("setpoint_changed")),
             comfort_since=_time(data.get("comfort_since")),
             readings=_readings(data.get("readings")),
+            thermostats=_thermostats(data.get("thermostats")),
         )
 
 
 class MemoryStore:
     """Load and save the memory of one config entry."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_id: str,
+        defaults: Mapping[str, Any] = DEFAULT_SETTINGS,
+        params: ThermalParams = DEFAULT_PARAMS,
+    ) -> None:
         """Use a store file per entry."""
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}", atomic_writes=True
         )
-        self.memory = Memory()
+        self._defaults, self._params = defaults, params
+        self.memory = Memory(settings=dict(defaults), params=params)
 
     async def async_load(self) -> Memory:
         """Read the stored memory."""
         data = await self._store.async_load()
-        self.memory = Memory.from_dict(data) if data else Memory()
+        self.memory = Memory.from_dict(data or {}, self._defaults, self._params)
         return self.memory
 
     def save(self) -> None:

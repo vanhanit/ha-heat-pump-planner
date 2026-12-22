@@ -157,3 +157,30 @@ def test_segments_split_at_gaps_and_stuck_sensors() -> None:
     segments = make_segments(rows, step, CopCurve())
     assert [len(s.indoor) for s in segments] == [80, 76, 68]
     assert fit_params([], DEFAULT_PARAMS, 0.25).accepted is False
+
+
+def test_a_prior_keeps_what_a_steady_house_cannot_tell() -> None:
+    step = timedelta(minutes=15)
+    rows = [
+        Row(r.start, 22.0 + 0.1 * (i % 2), 0.0, 0.55)
+        for i, r in enumerate(_history(PARAMS, 96, step))
+    ]
+    segments = make_segments(rows, step, CopCurve())
+    result = fit_params(segments, PARAMS, 0.25, prior=PARAMS, prior_weight=0.02)
+    assert result.accepted
+    heat = 0.55 * CopCurve()(0.0)
+    assert result.params.loss == pytest.approx(heat / 22.05, rel=0.05)
+    assert result.params.mass_capacity == pytest.approx(PARAMS.mass_capacity, rel=0.3)
+
+
+def test_heat_in_bursts_is_spread_and_tap_water_left_out() -> None:
+    step = timedelta(minutes=15)
+    rows = [
+        Row(r.start, r.indoor, 0.0, 2.0 if i % 8 < 4 else 0.0)
+        for i, r in enumerate(_history(PARAMS, 48, step))
+    ]
+    (segment,) = make_segments(
+        rows, step, CopCurve(), smooth=timedelta(hours=2), other_heat_kw=0.2
+    )
+    mean = CopCurve()(0.0)  # half of the time 2 kW
+    assert segment.heat_kw[20:] == pytest.approx(mean - 0.2)
