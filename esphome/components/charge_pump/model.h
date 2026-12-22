@@ -21,6 +21,8 @@ static constexpr float DEADBAND = 0.3f;   // °C
 static constexpr float STEP_UP = 10.0f;   // %-points per step
 static constexpr float STEP_DOWN = 3.0f;  // slower: too little flow is the worse mistake
 static constexpr uint32_t STEP_S = 30;    // the return needs time to answer
+static constexpr float FULL = 95.0f;      // a command this high is a defrost
+static constexpr float COOLED = 0.5f;     // °C the supply is under the return
 static constexpr uint32_t SETTLE_S = 60;  // after a start or a defrost
 
 struct Pump {
@@ -55,7 +57,8 @@ inline float optimal_delta(const Pump &pump, float command, float delta, float s
 struct Inputs {
   uint32_t uptime_s{0};
   bool heating{false};  // status 3; anything else is left to the heat pump
-  float command{NAN};   // what the heat pump asks of its pump, %
+  float command{NAN};   // what the heat pump asks of its pump, %, from Modbus
+  float wire{NAN};      // the same, read on its wire: at once, not every 10 s
   float supply{NAN};
   float back{NAN};
   float outdoor{NAN};
@@ -73,20 +76,32 @@ class Control {
   Output step(const Inputs &in, const Pump &pump, float lowest, float efficiency, bool driving) {
     Output out;
     out.command = in.command;
-    // 100 % is also asked for in a defrost: follow at once, whatever the status says.
-    if (!in.heating || std::isnan(in.command) || in.command >= 95 || std::isnan(in.supply) || std::isnan(in.back)) {
+    if (in.wire >= FULL)
+      out.command = in.wire;
+    // Any one sign of a defrost is enough: the status, Modbus or the wire.
+    const bool full = in.command >= FULL || in.wire >= FULL;
+    if (full)
+      this->defrosted_ = true;
+    if (!in.heating || full || std::isnan(in.command) || std::isnan(in.supply) || std::isnan(in.back)) {
       this->active_ = false;
       return out;
     }
     if (!this->active_) {
       this->active_ = true;
       this->since_s_ = this->stepped_s_ = in.uptime_s;
-      this->command_ = std::max(in.command, lowest);
+      // After a defrost the compressor runs its fastest: start high, come down.
+      this->command_ = this->defrosted_ ? 100.0f : std::max(in.command, lowest);
+      this->defrosted_ = false;
     }
     const float actual = driving ? this->command_ : in.command;
     const float delta = in.supply - in.back;
     const float outdoor = std::isnan(in.outdoor) ? 0.0f : in.outdoor;
     out.own = true;
+    if (delta < -COOLED) {
+      // The water is being cooled: a defrost nobody told about, or just after one.
+      out.command = this->command_ = 100.0f;
+      return out;
+    }
     out.optimal = optimal_delta(pump, actual, delta, in.supply, outdoor, efficiency);
     if (!std::isnan(out.optimal) && in.uptime_s - this->since_s_ >= SETTLE_S &&
         in.uptime_s - this->stepped_s_ >= STEP_S) {
@@ -104,6 +119,7 @@ class Control {
 
  protected:
   bool active_{false};
+  bool defrosted_{false};
   float command_{0};
   uint32_t since_s_{0};
   uint32_t stepped_s_{0};

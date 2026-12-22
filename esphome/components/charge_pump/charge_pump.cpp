@@ -15,6 +15,12 @@ void ChargePump::release_() {
 
 void ChargePump::setup() {
   this->release_();
+  if (this->wire_ != nullptr) {
+    this->wire_->add_on_state_callback([this](float percent) {
+      if (percent >= FULL)
+        this->update();
+    });
+  }
   this->status_->add_on_state_callback([this](float) {
     this->heard_at_ = millis();
     this->heard_ = true;
@@ -32,6 +38,8 @@ void ChargePump::update() {
   const bool fresh = this->heard_ && millis() - this->heard_at_ < STALE_MS;
   in.heating = fresh && this->status_->state == 3.0f;
   in.command = this->command_->state;
+  if (this->wire_ != nullptr)
+    in.wire = this->wire_->state;
   in.supply = this->supply_->state;
   in.back = this->return_->state;
   in.outdoor = this->outdoor_->state;

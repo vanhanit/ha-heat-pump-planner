@@ -29,6 +29,7 @@ REFERENCES = {
     "max_power": number.Number,
     "max_flow": number.Number,
 }
+OPTIONAL = {"wire": sensor.Sensor}
 OUTPUTS = {"pwm": output.FloatOutput, "relay": output.BinaryOutput}
 SENSORS = {
     "command_sensor": sensor.sensor_schema(
@@ -49,8 +50,9 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(ChargePump),
             **{cv.Required(k): cv.use_id(v) for k, v in REFERENCES.items()},
+            **{cv.Optional(k): cv.use_id(v) for k, v in OPTIONAL.items()},
             # Both or none: without the relay nothing gives the wire back.
-            **{cv.Inclusive(k, "wire"): cv.use_id(v) for k, v in OUTPUTS.items()},
+            **{cv.Inclusive(k, "drive"): cv.use_id(v) for k, v in OUTPUTS.items()},
             cv.Optional("lowest_command", default=30): cv.float_range(min=15, max=100),
             cv.Optional("efficiency", default=0.42): cv.float_range(min=0.2, max=0.7),
             **{cv.Optional(k): v for k, v in SENSORS.items()},
@@ -63,7 +65,7 @@ async def to_code(config):
     """Generate the component."""
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    for key in (*REFERENCES, *OUTPUTS):
+    for key in (*REFERENCES, *OPTIONAL, *OUTPUTS):
         if key in config:
             cg.add(getattr(var, f"set_{key}")(await cg.get_variable(config[key])))
     for key in ("lowest_command", "efficiency"):

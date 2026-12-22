@@ -96,22 +96,49 @@ values on the ESP. No Modbus register can set the pump speed (62107 is
 read-only), so to act on it the ESP must drive the pump's iPWM wire.
 
 - **Heating:** adjusts every 30 s, faster up than down, never under
-  `lowest_command`.
+  `lowest_command`. After a defrost it starts at 100 % and comes down.
 - **Defrost, waiting, alarm, lost Modbus:** the relay lets go and the heat
-  pump's own signal reaches the pump. The defrost's 100 % is never the ESP's job.
+  pump's own signal reaches the pump. The defrost's 100 % does not depend on the ESP.
+- **Signs of a defrost**, any one is enough: the status, the command on Modbus,
+  the command on the wire (`wire`), or a supply colder than the return. The last
+  one gives 100 % even if all the others are wrong.
 
 Without `pwm` and `relay` it only shows what it would do.
 
 ## Wiring, when it should drive the pump
 
-Switch off the power first. Three parts between the EcoLogic and the Wilo Para:
+Switch off the power first. Between the EcoLogic and the Wilo Para:
 
-- A **changeover relay** on the PWM input wire (brown). At rest it connects the
+- A **changeover relay** on the PWM input wire (brown), made for small signals
+  (a few mA): the contacts of a common 10 A relay card need more current than
+  this to stay reliable. It must be off while the ESP starts. At rest it connects the
   EcoLogic's wire to the pump, so a dead or restarting ESP changes nothing.
 - A **transistor stage** for the ESP's signal: the pump wants 4 to 24 V, the ESP
   gives 3.3 V. Wilo recommends 24 V, a 2.2 kohm pull-up and 100 ohm in series.
   The transistor inverts, so set `inverted: true` on the PWM output.
+- An **optocoupler** from the EcoLogic's wire, before the relay, to an ESP input,
+  so the ESP sees what the EcoLogic asks for also while it drives the pump.
+  Measure the voltage first; it can be 24 V and the ESP takes 3.3 V.
 - **Common** (blue or grey) joined to the ESP's ground. Cable at most 3 m.
 
 On iPWM1 a constantly low wire is full speed and a constantly high one stops the
 pump. Pull the transistor's base up, so that a silent ESP means full speed.
+
+```yaml
+output:
+  - {platform: ledc, id: pump_pwm, pin: {number: GPIO5, inverted: true}, frequency: 1000Hz}
+  - {platform: gpio, id: pump_relay, pin: GPIO6}
+sensor:
+  - platform: duty_cycle
+    id: ecologic_pump
+    name: "EcoLogic pump command"
+    pin: GPIO7
+    update_interval: 1s
+    filters:
+      - lambda: "return 100.0f - x;"   # leave out if the optocoupler inverts
+charge_pump:
+  # ...
+  wire: ecologic_pump
+  pwm: pump_pwm
+  relay: pump_relay
+```

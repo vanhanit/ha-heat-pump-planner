@@ -20,6 +20,7 @@ class ChargePump : public PollingComponent {
   void set_enable(switch_::Switch *s) { this->enable_ = s; }
   void set_status(sensor::Sensor *s) { this->status_ = s; }
   void set_command(sensor::Sensor *s) { this->command_ = s; }
+  void set_wire(sensor::Sensor *s) { this->wire_ = s; }
   void set_supply(sensor::Sensor *s) { this->supply_ = s; }
   void set_return(sensor::Sensor *s) { this->return_ = s; }
   void set_outdoor(sensor::Sensor *s) { this->outdoor_ = s; }
@@ -38,6 +39,7 @@ class ChargePump : public PollingComponent {
 
   switch_::Switch *enable_{nullptr};
   sensor::Sensor *status_{nullptr}, *command_{nullptr}, *supply_{nullptr}, *return_{nullptr}, *outdoor_{nullptr};
+  sensor::Sensor *wire_{nullptr};
   number::Number *slowest_{nullptr}, *max_power_{nullptr}, *max_flow_{nullptr};
   output::FloatOutput *pwm_{nullptr};
   output::BinaryOutput *relay_{nullptr};
