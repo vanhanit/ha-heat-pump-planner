@@ -145,7 +145,7 @@ be moved in time in two places, each with its own switch, both off at first:
   it is left alone until the plan next changes. The shift is at most *Rooms may
   be cooler / warmer by* (0.5 °C each), and never asks for less than the lowest
   or more than the highest room setpoint (options, 20 and 24 °C).
-- **Control tank** (only with a *Tank setpoint* entity) charges the tank hotter
+- **Control tank** (only with a *Tank setpoint* entity or a *Tank strategy action*) charges the tank hotter
   before dear hours, when the price difference beats the COP lost to hotter
   water, and otherwise keeps it at *Tank minimum*. While the heat pump should
   rest it is asked for the minimum, not switched off, so tap water stays warm.
@@ -161,6 +161,7 @@ turned off, the rooms return to your setpoints and the tank to its minimum.
 | Outdoor temperature, Electricity price | yes | |
 | Weather | no | Forecast of the outdoor temperature. |
 | Heat pump power | no | Needed to learn the heat model. |
+| Tank strategy action | no | An ESPHome action that takes the hours ahead, so the controller works without Home Assistant. See [esphome/](esphome/README.md). |
 | Tank setpoint | no | A number entity. It is written often, so it must not be stored in the controller's permanent memory. |
 
 | Option | Default | |
