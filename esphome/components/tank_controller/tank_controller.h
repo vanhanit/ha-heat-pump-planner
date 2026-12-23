@@ -87,7 +87,7 @@ class TankController : public PollingComponent {
   uint32_t confirmed_[2]{};  // millis of the last answered write of each register
   bool answered_[2]{};
   bool announced_{false};
-  bool link_known_{false};
+  std::string link_;
   uint32_t enabled_at_{0};
 };
 

@@ -162,9 +162,9 @@ void TankController::publish_link_() {
     if (waited)
       ESP_LOGW(TAG, "The EcoLogic does not answer the writes to 1000 and 1001");
   }
-  if (this->link_sensor_ != nullptr && (!this->link_known_ || this->link_sensor_->state != text)) {
+  if (this->link_sensor_ != nullptr && this->link_ != text) {
     this->link_sensor_->publish_state(text);
-    this->link_known_ = true;
+    this->link_ = text;  // the sensor itself may hold a translation
   }
 }
 
