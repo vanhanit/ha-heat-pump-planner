@@ -30,6 +30,13 @@ void TankController::setup() {
   this->outdoor_.watch(this->outdoor_sensor_);
   this->status_.watch(this->status_sensor_);
   this->pref_ = global_preferences->make_preference<Strategy>(fnv1_hash("tank_controller_strategy_v1"), true);
+  // Write at once, not up to a minute later: the user is watching.
+  this->enable_->add_on_state_callback([this](bool on) {
+    ESP_LOGI(TAG, on ? "BMS control on: writes 1000 and 1001 every round" : "BMS control off: writes nothing");
+    this->answered_[0] = this->answered_[1] = false;
+    this->enabled_at_ = millis();
+    this->defer("enable", [this]() { this->update(); });
+  });
   Strategy stored;
   if (this->pref_.load(&stored) && stored.sane())
     this->strategy_ = stored;
@@ -56,6 +63,7 @@ void TankController::write_(uint16_t address, uint16_t value) {
   command.on_data_func = [this, index, answered](auto type, uint16_t start, std::span<const uint8_t> data) {
     this->confirmed_[index] = millis();
     this->answered_[index] = true;
+    this->defer("link", [this]() { this->publish_link_(); });
     if (answered)
       answered(type, start, data);
   };
@@ -95,7 +103,9 @@ void TankController::update() {
   const Output out = this->rules_.step(in, this->limits_, this->strategy_);
 
   if (this->enable_->state) {
-    this->write_(REG_SETPOINT, static_cast<uint16_t>(std::lround(out.setpoint * this->scale_)));
+    const auto setpoint = static_cast<uint16_t>(std::lround(out.setpoint * this->scale_));
+    ESP_LOGI(TAG, "Writes 1000 = %d, 1001 = %u (%.1f °C)", out.run, setpoint, out.setpoint);
+    this->write_(REG_SETPOINT, setpoint);
     this->write_(REG_START, out.run ? 1 : 0);
   }
 
@@ -105,12 +115,7 @@ void TankController::update() {
     this->setpoint_sensor_->publish_state(out.setpoint);
   if (this->run_sensor_ != nullptr)
     this->run_sensor_->publish_state(out.run);
-  if (this->confirmed_sensor_ != nullptr) {
-    bool ok = this->enable_->state;
-    for (int i = 0; i < 2; i++)
-      ok = ok && this->answered_[i] && ms - this->confirmed_[i] < CONFIRM_MS;
-    this->confirmed_sensor_->publish_state(ok);
-  }
+  this->publish_link_();
   if (this->hours_sensor_ != nullptr) {
     const bool valid = in.now > 0 && this->strategy_.count > 0;
     const float left = valid ? (this->strategy_.end() - in.now) / 3600.0f : 0.0f;
@@ -138,6 +143,28 @@ void TankController::update() {
     if (!this->announced_ || this->reason_sensor_->state != text)
       this->reason_sensor_->publish_state(text);
     this->announced_ = true;
+  }
+}
+
+void TankController::publish_link_() {
+  const uint32_t ms = millis();
+  bool ok = this->enable_->state;
+  for (int i = 0; i < 2; i++)
+    ok = ok && this->answered_[i] && ms - this->confirmed_[i] < CONFIRM_MS;
+  if (this->confirmed_sensor_ != nullptr)
+    this->confirmed_sensor_->publish_state(ok);
+  const char *text = "off";
+  if (ok) {
+    text = "answered";
+  } else if (this->enable_->state) {
+    const bool waited = ms - this->enabled_at_ >= 2 * this->get_update_interval();
+    text = waited ? "no_answer" : "waiting";
+    if (waited)
+      ESP_LOGW(TAG, "The EcoLogic does not answer the writes to 1000 and 1001");
+  }
+  if (this->link_sensor_ != nullptr && (!this->link_known_ || this->link_sensor_->state != text)) {
+    this->link_sensor_->publish_state(text);
+    this->link_known_ = true;
   }
 }
 

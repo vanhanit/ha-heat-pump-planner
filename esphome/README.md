@@ -31,7 +31,9 @@ pump alarms. Nothing on the ESP can prevent that; keep a second heat source on.
   It is never stopped in a defrost. A supply of 63 °C stops it at once.
 - The supply setpoint is the tank target plus `supply_above`.
 
-With `enable` off it calculates and shows everything but writes nothing.
+With `enable` off it calculates and shows everything but writes nothing. With it on,
+every write is logged, and `link_sensor` tells how it goes: `off`, `waiting`,
+`answered` or `no_answer`.
 
 ## Required around it
 
@@ -69,7 +71,9 @@ In the planner, set *Tank strategy action* to
 
 ## Not confirmed on a real EcoLogic S yet
 
-- **The scale of register 1001.** CTC's list gives none. Other temperatures use
+- **The scale of register 1001.** It is the supply temperature ("Börvärde framledning"
+  in the Swedish manual; the English "primary flow" is a translation of that, not a
+  pump speed). CTC's list gives no scale. Other temperatures use
   0.1 °C, hence `setpoint_scale: 10`.
 - What the *confirmed* sensor can tell: that the EcoLogic answered the writes,
   not that it follows them. Check the heat pump's status as well.

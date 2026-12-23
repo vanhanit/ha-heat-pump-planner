@@ -70,6 +70,8 @@ BINARY_SENSORS = {
     ),
 }
 
+TEXT_SENSORS = ("reason_sensor", "link_sensor")
+
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(TankController),
@@ -78,7 +80,7 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.GenerateID(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
         cv.Optional("tank_fallback"): cv.use_id(sensor.Sensor),
-        cv.Optional("reason_sensor"): text_sensor.text_sensor_schema(),
+        **{cv.Optional(k): text_sensor.text_sensor_schema() for k in TEXT_SENSORS},
         **{cv.Required(k): cv.use_id(v) for k, v in REFERENCES.items()},
         **{
             cv.Optional(k, default=d): cv.float_range(min=low, max=high)
@@ -117,6 +119,7 @@ async def to_code(config):
         if key in config:
             entity = await binary_sensor.new_binary_sensor(config[key])
             cg.add(getattr(var, f"set_{key}")(entity))
-    if "reason_sensor" in config:
-        entity = await text_sensor.new_text_sensor(config["reason_sensor"])
-        cg.add(var.set_reason_sensor(entity))
+    for key in TEXT_SENSORS:
+        if key in config:
+            entity = await text_sensor.new_text_sensor(config[key])
+            cg.add(getattr(var, f"set_{key}")(entity))

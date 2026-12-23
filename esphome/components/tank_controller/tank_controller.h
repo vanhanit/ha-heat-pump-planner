@@ -52,6 +52,7 @@ class TankController : public PollingComponent {
   void set_strategy_hours_sensor(sensor::Sensor *s) { this->hours_sensor_ = s; }
   void set_run_sensor(binary_sensor::BinarySensor *s) { this->run_sensor_ = s; }
   void set_confirmed_sensor(binary_sensor::BinarySensor *s) { this->confirmed_sensor_ = s; }
+  void set_link_sensor(text_sensor::TextSensor *s) { this->link_sensor_ = s; }
   void set_reason_sensor(text_sensor::TextSensor *s) { this->reason_sensor_ = s; }
 
   // Called from the api action. An empty list clears the strategy.
@@ -62,6 +63,7 @@ class TankController : public PollingComponent {
  protected:
   void apply_strategy_(int start, int step_minutes, const std::vector<float> &targets);
   void write_(uint16_t address, uint16_t value);
+  void publish_link_();
 
   modbus_controller::ModbusController *modbus_{nullptr};
   time::RealTimeClock *time_{nullptr};
@@ -72,7 +74,7 @@ class TankController : public PollingComponent {
   number::Number *mild_{nullptr}, *cold_{nullptr}, *maximum_{nullptr};
   sensor::Sensor *target_sensor_{nullptr}, *setpoint_sensor_{nullptr}, *hours_sensor_{nullptr};
   binary_sensor::BinarySensor *run_sensor_{nullptr}, *confirmed_sensor_{nullptr};
-  text_sensor::TextSensor *reason_sensor_{nullptr};
+  text_sensor::TextSensor *reason_sensor_{nullptr}, *link_sensor_{nullptr};
 
   Limits limits_;
   Strategy strategy_;
@@ -85,6 +87,8 @@ class TankController : public PollingComponent {
   uint32_t confirmed_[2]{};  // millis of the last answered write of each register
   bool answered_[2]{};
   bool announced_{false};
+  bool link_known_{false};
+  uint32_t enabled_at_{0};
 };
 
 }  // namespace esphome::tank_controller
