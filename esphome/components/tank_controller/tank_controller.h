@@ -42,6 +42,7 @@ class TankController : public PollingComponent {
   void set_status(sensor::Sensor *s) { this->status_sensor_ = s; }
   void set_minimum_mild(number::Number *n) { this->mild_ = n; }
   void set_minimum_cold(number::Number *n) { this->cold_ = n; }
+  void set_adjust(number::Number *n) { this->adjust_ = n; }
   void set_maximum(number::Number *n) { this->maximum_ = n; }
   void set_start_below(float v) { this->limits_.start_below = v; }
   void set_stop_above(float v) { this->limits_.stop_above = v; }
@@ -71,7 +72,7 @@ class TankController : public PollingComponent {
   sensor::Sensor *tank_sensor_{nullptr}, *fallback_sensor_{nullptr}, *supply_sensor_{nullptr};
   sensor::Sensor *outdoor_sensor_{nullptr}, *status_sensor_{nullptr};
   Reading tank_, fallback_, supply_, outdoor_, status_;
-  number::Number *mild_{nullptr}, *cold_{nullptr}, *maximum_{nullptr};
+  number::Number *mild_{nullptr}, *cold_{nullptr}, *maximum_{nullptr}, *adjust_{nullptr};
   sensor::Sensor *target_sensor_{nullptr}, *setpoint_sensor_{nullptr}, *hours_sensor_{nullptr};
   binary_sensor::BinarySensor *run_sensor_{nullptr}, *confirmed_sensor_{nullptr};
   text_sensor::TextSensor *reason_sensor_{nullptr}, *link_sensor_{nullptr};

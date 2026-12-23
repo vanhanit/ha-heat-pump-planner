@@ -31,6 +31,7 @@ enum class Reason : uint8_t { PLAN, REST, RULES, NO_SENSOR, TOO_HOT };
 struct Limits {
   float mild{48.0f};        // lowest tank temperature at +6 °C outdoors and warmer
   float cold{53.0f};        // lowest at -18 °C and colder; linear in between
+  float adjust{0.0f};       // the user's shift of the whole line between them
   float maximum{53.0f};     // the strategy may not go above this
   float start_below{4.0f};  // charge again this far below the target
   float stop_above{1.0f};
@@ -94,7 +95,7 @@ inline float lowest(const Limits &l, float outdoor) {
   float share = 1.0f;
   if (!std::isnan(outdoor))
     share = std::clamp((MILD_OUTDOOR - outdoor) / (MILD_OUTDOOR - COLD_OUTDOOR), 0.0f, 1.0f);
-  return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild), HARD_MIN, HARD_MAX);
+  return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild) + l.adjust, HARD_MIN, HARD_MAX);
 }
 
 // What to write to the EcoLogic S. A written stop also stops the charge pump, and with

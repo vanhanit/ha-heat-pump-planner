@@ -62,6 +62,7 @@ tank_controller:
   status: heat_pump_status            # register 62017
   minimum_mild: tank_min_mild         # numbers
   minimum_cold: tank_min_cold
+  adjust: tank_adjust                 # optional: moves both, for one slider in Home Assistant
   maximum: tank_max
   setpoint_scale: 10                  # 48.0 °C is written as 480
 ```

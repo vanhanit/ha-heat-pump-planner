@@ -99,6 +99,8 @@ void TankController::update() {
     this->limits_.cold = this->cold_->state;
   if (this->maximum_->has_state())
     this->limits_.maximum = this->maximum_->state;
+  if (this->adjust_ != nullptr && this->adjust_->has_state())
+    this->limits_.adjust = this->adjust_->state;
 
   const Output out = this->rules_.step(in, this->limits_, this->strategy_);
 

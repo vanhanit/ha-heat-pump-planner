@@ -80,6 +80,7 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.GenerateID(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
         cv.Optional("tank_fallback"): cv.use_id(sensor.Sensor),
+        cv.Optional("adjust"): cv.use_id(number.Number),
         **{cv.Optional(k): text_sensor.text_sensor_schema() for k in TEXT_SENSORS},
         **{cv.Required(k): cv.use_id(v) for k, v in REFERENCES.items()},
         **{
@@ -107,7 +108,7 @@ async def to_code(config):
     modbus = await cg.get_variable(config[modbus_controller.CONF_MODBUS_CONTROLLER_ID])
     cg.add(var.set_modbus(modbus))
     cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
-    for key in (*REFERENCES, "tank_fallback"):
+    for key in (*REFERENCES, "tank_fallback", "adjust"):
         if key in config:
             cg.add(getattr(var, f"set_{key}")(await cg.get_variable(config[key])))
     for key in TUNING:
