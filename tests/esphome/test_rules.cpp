@@ -63,6 +63,14 @@ static void the_pump_may_run_while_the_compressor_rests() {
   Output run; run.run = true; run.setpoint = 50;
   CHECK(command(run, 1).start && command(run, 1).setpoint == 50);
 }
+static void speed_is_limited_only_in_mild_weather() {
+  CHECK(speed_limit(5, 45, 120) == 45 && speed_limit(0, 45, 120) == 45);
+  CHECK(speed_limit(-5, 45, 120) == 82.5f);
+  CHECK(speed_limit(-10, 45, 120) == 120 && speed_limit(-25, 45, 120) == 120);
+  CHECK(speed_limit(NAN, 45, 120) == 120 && speed_limit(5, NAN, 120) == 120);  // never too cold
+  CHECK(speed_limit(5, 45, 30) == 30);  // the full limit is the highest
+  CHECK(std::isnan(speed_limit(5, 45, NAN)));  // not set: nothing to write
+}
 static void restart_carries_on() {
   Rules r; Limits l; Strategy none;
   CHECK(r.step(at(0, 47, T0, 6, STATUS_HEATING), l, none).run);
@@ -113,7 +121,7 @@ static void two_weeks_alone() {
   CHECK(starts < 14 * 24);
 }
 int main() {
-  lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); strategy_refuses_nonsense(); local_rules_start_and_stop();
+  lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); strategy_refuses_nonsense(); local_rules_start_and_stop();
   restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");

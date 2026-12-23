@@ -98,6 +98,20 @@ inline float lowest(const Limits &l, float outdoor) {
   return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild) + l.adjust, HARD_MIN, HARD_MAX);
 }
 
+// Highest compressor speed for register 1002. High speed costs COP, so in mild weather it
+// is limited, and from 0 °C down to -10 °C the limit rises to `full`.
+static constexpr float SPEED_LIMIT_FROM = 0.0f;
+static constexpr float SPEED_FULL_AT = -10.0f;
+
+inline float speed_limit(float outdoor, float mild, float full) {
+  if (std::isnan(full))
+    return NAN;
+  if (std::isnan(outdoor) || std::isnan(mild) || mild >= full)
+    return full;
+  const float share = std::clamp((SPEED_LIMIT_FROM - outdoor) / (SPEED_LIMIT_FROM - SPEED_FULL_AT), 0.0f, 1.0f);
+  return mild + share * (full - mild);
+}
+
 // What to write to the EcoLogic S. A written stop also stops the charge pump, and with
 // it the frost protection: below +2 °C outdoors water must move through the outdoor
 // unit. So a stop is only written until the compressor stands still. After that the
