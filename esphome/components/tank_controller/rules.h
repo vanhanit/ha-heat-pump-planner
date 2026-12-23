@@ -97,6 +97,24 @@ inline float lowest(const Limits &l, float outdoor) {
   return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild), HARD_MIN, HARD_MAX);
 }
 
+// What to write to the EcoLogic S. A written stop also stops the charge pump, and with
+// it the frost protection: below +2 °C outdoors water must move through the outdoor
+// unit. So a stop is only written until the compressor stands still. After that the
+// heat pump is allowed to run, but with a setpoint far below the tank.
+static constexpr float REST_SETPOINT = 30.0f;
+
+struct Command {
+  bool start{false};
+  float setpoint{0};
+};
+
+inline Command command(const Output &out, int status) {
+  if (out.run)
+    return {true, out.setpoint};
+  const bool running = status == STATUS_HEATING || status == STATUS_DEFROST;
+  return {!running && status >= 0 && out.reason != Reason::TOO_HOT, REST_SETPOINT};
+}
+
 class Rules {
  public:
   Output step(const Inputs &in, const Limits &l, const Strategy &s) {

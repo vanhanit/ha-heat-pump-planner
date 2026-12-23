@@ -77,6 +77,9 @@ In the planner, set *Tank strategy action* to
   is on. This component doesn't write it. The scale is **0.1 RPS**: 1200 is 120 RPS,
   and 120 slows the compressor to its lowest speed.
 - With BMS control off in the EcoLogic, a written start is answered but ignored.
+- A written stop also **stops the charge pump, and with it the frost protection** (CTC:
+  the pump runs all the time below +2 °C outdoors). So when the compressor stands still
+  the component writes a start again, with a setpoint of 30 °C.
 - A written stop is obeyed: the compressor stood still within 35 seconds.
 - What the *confirmed* sensor can tell: that the EcoLogic answered the writes,
   not that it follows them. Check the heat pump's status as well.

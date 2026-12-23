@@ -102,17 +102,18 @@ void TankController::update() {
 
   const Output out = this->rules_.step(in, this->limits_, this->strategy_);
 
+  const Command cmd = command(out, in.status);
   if (this->enable_->state) {
-    const auto setpoint = static_cast<uint16_t>(std::lround(out.setpoint * this->scale_));
-    ESP_LOGI(TAG, "Writes 1000 = %d, 1001 = %u (%.1f °C)", out.run, setpoint, out.setpoint);
+    const auto setpoint = static_cast<uint16_t>(std::lround(cmd.setpoint * this->scale_));
+    ESP_LOGI(TAG, "Writes 1000 = %d, 1001 = %u (%.1f °C)", cmd.start, setpoint, cmd.setpoint);
     this->write_(REG_SETPOINT, setpoint);
-    this->write_(REG_START, out.run ? 1 : 0);
+    this->write_(REG_START, cmd.start ? 1 : 0);
   }
 
   if (this->target_sensor_ != nullptr)
     this->target_sensor_->publish_state(out.target);
   if (this->setpoint_sensor_ != nullptr)
-    this->setpoint_sensor_->publish_state(out.setpoint);
+    this->setpoint_sensor_->publish_state(cmd.setpoint);
   if (this->run_sensor_ != nullptr)
     this->run_sensor_->publish_state(out.run);
   this->publish_link_();

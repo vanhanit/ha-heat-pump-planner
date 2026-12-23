@@ -40,6 +40,19 @@ static void local_rules_start_and_stop() {
   CHECK(!r.step(at(120 + MIN_RUN_S, 40), l, none).run);  // minimum pause
   CHECK(r.step(at(60 + MIN_RUN_S + MIN_OFF_S, 40), l, none).run);
 }
+static void the_pump_may_run_while_the_compressor_rests() {
+  Output rest; rest.setpoint = 50;
+  CHECK(!command(rest, STATUS_HEATING).start && !command(rest, STATUS_DEFROST).start);
+  for (int status : {0, 1, 2}) {
+    auto c = command(rest, status);
+    CHECK(c.start && c.setpoint == REST_SETPOINT);
+  }
+  CHECK(!command(rest, -1).start);  // not known if the compressor runs
+  rest.reason = Reason::TOO_HOT;
+  CHECK(!command(rest, 1).start);
+  Output run; run.run = true; run.setpoint = 50;
+  CHECK(command(run, 1).start && command(run, 1).setpoint == 50);
+}
 static void restart_carries_on() {
   Rules r; Limits l; Strategy none;
   CHECK(r.step(at(0, 47, T0, 6, STATUS_HEATING), l, none).run);
@@ -91,7 +104,7 @@ static void two_weeks_alone() {
 }
 int main() {
   lowest_follows_the_outdoor_temperature(); strategy_refuses_nonsense(); local_rules_start_and_stop();
-  restart_carries_on(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
+  restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");
 }
