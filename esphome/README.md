@@ -69,12 +69,15 @@ tank_controller:
 In the planner, set *Tank strategy action* to
 `esphome.<device>_set_strategy` and leave *Tank setpoint* empty.
 
-## Not confirmed on a real EcoLogic S yet
+## Seen on a real EcoLogic S
 
-- **The scale of register 1001.** It is the supply temperature ("Börvärde framledning"
-  in the Swedish manual; the English "primary flow" is a translation of that, not a
-  pump speed). CTC's list gives no scale. Other temperatures use
-  0.1 °C, hence `setpoint_scale: 10`.
+- **1001 is the supply temperature in 0.1 °C** ("Börvärde framledning" in the Swedish
+  manual), not a pump speed. 530 shows as 53.0 °C.
+- **Write 1002 too**, or the EcoLogic shows the warning E200 for as long as BMS control
+  is on. This component doesn't write it. The scale is **0.1 RPS**: 1200 is 120 RPS,
+  and 120 slows the compressor to its lowest speed.
+- With BMS control off in the EcoLogic, a written start is answered but ignored.
+- Not seen yet: that a written stop is obeyed.
 - What the *confirmed* sensor can tell: that the EcoLogic answered the writes,
   not that it follows them. Check the heat pump's status as well.
 
