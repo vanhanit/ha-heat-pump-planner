@@ -19,7 +19,10 @@ static void the_curve_goes_through_its_points() {
   CHECK(std::isnan(PUMP.flow(NAN)) && std::isnan(PUMP.power(NAN)));
 }
 static void best_difference_weighs_pump_against_compressor() {
-  CHECK(best_delta(PUMP, 8.2f, 3.7f, 12) == MIN_OPTIMAL);  // a cheap pump: more flow pays
+  const float low = best_delta(PUMP, 8.2f, 3.7f, 11), high = best_delta(PUMP, 8.2f, 12.3f, 32);
+  CHECK(low > MIN_OPTIMAL && low < 2.6f);  // lowest compressor speed
+  CHECK(high > 3 && high < 3.6f);          // after a defrost
+  CHECK(best_delta(PUMP, 8.2f, 3.7f, 100) == MIN_OPTIMAL);
   CHECK(best_delta(PUMP, 8.2f, 3.7f, 0.3f) > 4);  // cheap heat: less flow pays
   CHECK(best_delta(PUMP, 35, 9, 100) > 8.9f);  // the pump can't give more
   CHECK(std::isnan(best_delta(PUMP, NAN, 3.7f, 12)) && std::isnan(best_delta(PUMP, 8, 0.2f, 12)));
@@ -42,7 +45,7 @@ static void settles_near_the_cheapest_speed() {
     float best = 1e9; for (float c = 30; c <= 95; c++) best = std::min(best, total(heat, 45, c));
     CHECK(total(heat, 45, r.command) < best + 4);
   }
-  CHECK(settle(2.2f, 47.8f, true).command < 45);  // as today
+  CHECK(settle(2.2f, 47.8f, true).command < 62);  // about 15 l/min
   CHECK(settle(6.5f, 40, true).delta < 8);        // 11 °C at a fixed 38 %
 }
 static void observing_shows_a_steady_wish() {
@@ -81,7 +84,7 @@ static void starts_full_after_a_defrost_and_comes_down() {
     worst = std::max(worst, supply - 44);
     if (t < 300) CHECK(command > 70);
   }
-  CHECK(worst < 8.5f && command < 48);  // 44 % is cheapest, the deadband stops just above
+  CHECK(worst < 8.5f && command < 62);
 }
 int main() {
   the_curve_goes_through_its_points(); best_difference_weighs_pump_against_compressor(); settles_near_the_cheapest_speed(); observing_shows_a_steady_wish();

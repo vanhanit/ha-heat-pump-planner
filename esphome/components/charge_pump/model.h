@@ -15,7 +15,7 @@ namespace esphome::charge_pump {
 
 static constexpr float KELVIN = 273.15f;
 static constexpr float WATER = 4.12f / 60.0f;  // kW per l/min and °C
-static constexpr float MIN_OPTIMAL = 3.0f;
+static constexpr float MIN_OPTIMAL = 2.0f;  // smaller is within the error of the sensors
 static constexpr float MAX_OPTIMAL = 10.0f;
 static constexpr float DEADBAND = 0.3f;   // °C
 static constexpr float STEP_UP = 10.0f;   // %-points per step
