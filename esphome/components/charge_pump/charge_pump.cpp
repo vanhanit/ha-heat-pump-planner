@@ -29,10 +29,6 @@ void ChargePump::setup() {
 }
 
 void ChargePump::update() {
-  this->pump_.slowest = this->slowest_->state;
-  this->pump_.max_power = this->max_power_->state;
-  this->pump_.max_flow = this->max_flow_->state;
-
   Inputs in;
   in.uptime_s = millis_64() / 1000;
   const bool fresh = this->heard_ && millis() - this->heard_at_ < STALE_MS;

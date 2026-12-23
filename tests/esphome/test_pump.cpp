@@ -3,20 +3,32 @@
 #include <cstdlib>
 using namespace esphome::charge_pump;
 #define CHECK(x) do { if (!(x)) { std::printf("%s:%d: %s\n", __func__, __LINE__, #x); std::exit(1); } } while (0)
-static const Pump PUMP;
+static const Pump PUMP{{{25, 1.3f, 3}, {38, 8.2f, 6}, {100, 35, 71}}};  // measured
 
 static float total(float heat, float back, float command) {  // W, the same model solved by search
-  float n = PUMP.speed(command), d = heat / (WATER * PUMP.max_flow * n), t = back + d;
-  return 1000 * heat * t / (0.42f * (t + KELVIN)) + PUMP.max_power * n * n * n;  // 0 °C outdoors
+  float q = PUMP.flow(command), d = heat / (WATER * q), t = back + d;
+  return 1000 * heat * t / (0.42f * (t + KELVIN)) + PUMP.power(q);  // 0 °C outdoors
 }
-static void command_and_speed_are_inverse() {
-  for (float c = 15; c < 95; c += 5) CHECK(std::fabs(PUMP.command(PUMP.speed(c)) - c) < 0.01f);
+static void the_curve_goes_through_its_points() {
+  for (auto &p : PUMP.curve) {
+    CHECK(std::fabs(PUMP.flow(p.command) - p.flow) < 0.01f);
+    CHECK(std::fabs(PUMP.power(p.flow) - p.power) < 0.01f);
+  }
+  for (float c = 25; c <= 100; c += 5) CHECK(std::fabs(PUMP.command(PUMP.flow(c)) - c) < 0.01f);
+  CHECK(PUMP.flow(10) == 1.3f && PUMP.flow(120) == 35 && PUMP.power(50) == 71 && PUMP.power(0) == 3);
+  CHECK(std::isnan(PUMP.flow(NAN)) && std::isnan(PUMP.power(NAN)));
+}
+static void best_difference_weighs_pump_against_compressor() {
+  CHECK(best_delta(PUMP, 8.2f, 3.7f, 12) == MIN_OPTIMAL);  // a cheap pump: more flow pays
+  CHECK(best_delta(PUMP, 8.2f, 3.7f, 0.3f) > 4);  // cheap heat: less flow pays
+  CHECK(best_delta(PUMP, 35, 9, 100) > 8.9f);  // the pump can't give more
+  CHECK(std::isnan(best_delta(PUMP, NAN, 3.7f, 12)) && std::isnan(best_delta(PUMP, 8, 0.2f, 12)));
 }
 struct Run { float command, delta; };
 static Run settle(float heat, float back, bool driving, uint32_t seconds = 1800) {
   Control c; Inputs in{0, true, 38, NAN, 0, back, 0}; float command = 38, supply = back + 4; Output o;
   for (uint32_t t = 0; t < seconds; t += 10) {
-    float d = heat / (WATER * PUMP.max_flow * PUMP.speed(driving ? command : 38));
+    float d = heat / (WATER * PUMP.flow(driving ? command : 38));
     supply += (back + d - supply) * 0.2f;  // the sensor lags
     in.uptime_s = t; in.supply = supply;
     o = c.step(in, PUMP, 30, 0.42f, driving && t > 0);
@@ -64,15 +76,15 @@ static void starts_full_after_a_defrost_and_comes_down() {
   float command = 100, supply = 44, worst = 0;
   for (uint32_t t = 20; t < 3600; t += 10) {
     float heat = std::max(2.2f, 7 - 4.8f * t / 1500);
-    supply += (44 + heat / (WATER * PUMP.max_flow * PUMP.speed(command)) - supply) * 0.2f;
+    supply += (44 + heat / (WATER * PUMP.flow(command)) - supply) * 0.2f;
     command = c.step({t, true, 38, 38, supply, 44, 0}, PUMP, 30, 0.42f, true).command;
     worst = std::max(worst, supply - 44);
     if (t < 300) CHECK(command > 70);
   }
-  CHECK(worst < 8.5f && command < 45);
+  CHECK(worst < 8.5f && command < 48);  // 44 % is cheapest, the deadband stops just above
 }
 int main() {
-  command_and_speed_are_inverse(); settles_near_the_cheapest_speed(); observing_shows_a_steady_wish();
+  the_curve_goes_through_its_points(); best_difference_weighs_pump_against_compressor(); settles_near_the_cheapest_speed(); observing_shows_a_steady_wish();
   defrost_and_standstill_belong_to_the_heat_pump(); the_wire_alone_reveals_a_defrost();
   cooled_water_means_full_speed_whatever_is_reported(); starts_full_after_a_defrost_and_comes_down();
   std::puts("ok");

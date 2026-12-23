@@ -105,6 +105,23 @@ read-only), so to act on it the ESP must drive the pump's iPWM wire.
 
 Without `pwm` and `relay` it only shows what it would do.
 
+`curve` describes the pump with measured points, at least two. Read the flow from
+the pump's iPWM output and the power from a meter at each command the heat pump uses:
+
+```yaml
+charge_pump:
+  id: pump_ctrl
+  curve:   # Wilo Para 25/8-75 on an EcoLogic S
+    - {command: 25, flow: 1.3, power: 3}
+    - {command: 38, flow: 8.2, power: 6}
+    - {command: 100, flow: 35, power: 71}
+```
+
+Don't calculate them from the pump's data sheet. The EcoLogic's signal has slow edges,
+so the pump sees another duty than the one asked for. A clean signal from the ESP gives
+another curve: measure again before it drives the pump. In lambdas, `id(pump_ctrl).pump()`
+has `flow(command)` and `power(flow)`.
+
 ## Wiring, when it should drive the pump
 
 Switch off the power first. Between the EcoLogic and the Wilo Para:
