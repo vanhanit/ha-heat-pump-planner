@@ -61,6 +61,11 @@ class TankController : public PollingComponent {
     this->apply_strategy_(start, step_minutes, std::vector<float>(targets.begin(), targets.end()));
   }
 
+  // Highest compressor speed now, for the YAML that writes register 1002.
+  float speed_limit(float mild, float full) const {
+    return tank_controller::speed_limit(this->outdoor_.get(), mild, full, this->rules_.steps_behind());
+  }
+
  protected:
   void apply_strategy_(int start, int step_minutes, const std::vector<float> &targets);
   void write_(uint16_t address, uint16_t value);

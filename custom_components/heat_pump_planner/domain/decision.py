@@ -29,6 +29,10 @@ LOWER_BELOW_TARGET: Final = 0.5
 SETPOINT_WAIT_S: Final = 1200
 SETPOINT_BAND: Final = 0.5
 MAX_TRIM_UP: Final = 2.0  # °C above the base setpoint
+FAN_PERIOD_S: Final = 3600  # one interval on and one off at low output
+OFFSET_SETTLED_S: Final = 3600  # the setpoint has been the same this long
+OFFSET_FOLLOW_H: Final = 24.0  # how slowly the learned offset follows
+OFFSET_RANGE: Final = 3.0  # °C from the option at most
 
 
 class Action(StrEnum):
@@ -182,6 +186,32 @@ def setpoint_base(
     step = step if step > 0 else 0.5
     rounded = math.floor((aim + offset) / step + 0.5) * step
     return min(max(rounded, lowest), highest)
+
+
+def fan_wanted(*, on: bool, since_s: float, low_output: bool, low_share: float) -> bool:
+    """Whether the room fan runs while the heat pump heats.
+
+    At low output there is little heat to spread, and the fan would be a
+    large part of the electricity: it then runs ``low_share`` of each hour.
+    """
+    if not low_output or low_share >= 1:
+        return True
+    if on:
+        return since_s < low_share * FAN_PERIOD_S
+    return since_s >= (1 - low_share) * FAN_PERIOD_S
+
+
+def learn_offset(
+    offset: float, *, option: float, setpoint: float, indoor: float, hours: float
+) -> float:
+    """Follow how much warmer the heat pump's own sensor reads than the room.
+
+    To be used while the heat pump regulates: its own sensor is then at the
+    ``setpoint``, and what the room shows below that is the offset.
+    """
+    seen = setpoint - indoor
+    offset += (1 - math.exp(-hours / OFFSET_FOLLOW_H)) * (seen - offset)
+    return min(max(offset, option - OFFSET_RANGE), option + OFFSET_RANGE)
 
 
 def next_setpoint(

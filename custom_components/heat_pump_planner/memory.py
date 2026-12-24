@@ -28,6 +28,10 @@ def _time(value: Any) -> datetime | None:
     return None
 
 
+def _float(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) else None
+
+
 def _readings(value: Any) -> dict[str, tuple[float, datetime]]:
     result: dict[str, tuple[float, datetime]] = {}
     if not isinstance(value, dict):
@@ -85,6 +89,8 @@ class Memory:
     params: ThermalParams = DEFAULT_PARAMS
     part_load_bonus: float = DEFAULT_BONUS  # learned with the model
     lowest_power_kw: float | None = None  # learned; None: use the option
+    start_loss: float | None = None  # learned with the model; None: the option
+    ac_offset: float | None = None  # learned; None: use the option
     fit: FitInfo = field(default_factory=FitInfo)
     baseline: Baseline = field(default_factory=Baseline)
     mass: float | None = None  # estimated structure temperature
@@ -112,6 +118,8 @@ class Memory:
             "params": asdict(self.params),
             "part_load_bonus": self.part_load_bonus,
             "lowest_power_kw": self.lowest_power_kw,
+            "start_loss": self.start_loss,
+            "ac_offset": self.ac_offset,
             "fit": fit,
             "baseline": baseline,
             "mass": self.mass,
@@ -155,7 +163,6 @@ class Memory:
             accepted=bool(fit_data.get("accepted")),
             message=str(fit_data.get("message") or ""),
         )
-        mass = data.get("mass")
         bonus, lowest = data.get("part_load_bonus"), data.get("lowest_power_kw")
         return cls(
             settings=settings,
@@ -163,10 +170,12 @@ class Memory:
             part_load_bonus=float(bonus)
             if isinstance(bonus, int | float)
             else DEFAULT_BONUS,
-            lowest_power_kw=float(lowest) if isinstance(lowest, int | float) else None,
+            lowest_power_kw=_float(lowest),
+            start_loss=_float(data.get("start_loss")),
+            ac_offset=_float(data.get("ac_offset")),
             fit=fit,
             baseline=_baseline(data.get("baseline")),
-            mass=float(mass) if isinstance(mass, int | float) else None,
+            mass=_float(data.get("mass")),
             mass_at=_time(data.get("mass_at")),
             last_change=_time(data.get("last_change")),
             setpoint_changed=_time(data.get("setpoint_changed")),

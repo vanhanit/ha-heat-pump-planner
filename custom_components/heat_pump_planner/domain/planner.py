@@ -43,6 +43,7 @@ GRID_STEP: Final = 0.5
 OVERSHOOT: Final = 0.3  # °C above the upper limit that a run may reach
 SOFT_MARGIN: Final = 0.5  # the comfort penalty starts this far below the target
 INFEASIBLE_MARGIN: Final = 0.2
+LOW_OUTPUT: Final = 0.4  # below this share of the highest power: low output
 
 
 class Mode(IntEnum):
@@ -92,6 +93,14 @@ class Machine:
     start_loss: float = 0.2  # share of an hour at full power lost per start
     min_run_hours: int = 2
     extra_kw: float = 0.0  # a room fan that runs along with it
+    extra_low_share: float = 1.0  # part of the time the fan runs at low output
+
+    def fan_kw(self, power_kw: Grid | float) -> Grid:
+        """Mean power of the room fan while the heat pump uses ``power_kw``."""
+        low = np.asarray(power_kw) < LOW_OUTPUT * self.max_power_kw
+        return np.asarray(
+            self.extra_kw * np.where(low, self.extra_low_share, 1.0), dtype=float
+        )
 
     def max_heat(self, outdoor: float) -> float:
         """Most heat (kW) at ``outdoor`` °C."""
@@ -235,7 +244,8 @@ class _Model:
         )
         electricity = np.asarray(result.heat_kwh / cop, dtype=float)
         if mode is not Mode.OFF:
-            electricity = electricity + self.machine.extra_kw * hour.hours
+            fan = self.machine.fan_kw(electricity / hour.hours)
+            electricity = electricity + fan * hour.hours
         deficit = np.maximum(limits.target - limits.soft_margin - new_air, 0.0)
         penalty = self.comfort_price * hour.hours * (deficit + 0.5 * deficit**2)
         penalty = penalty + np.where(new_air < limits.minimum, BIG, 0.0)

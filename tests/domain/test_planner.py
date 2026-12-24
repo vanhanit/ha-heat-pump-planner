@@ -150,3 +150,9 @@ def test_a_fan_adds_to_the_electricity_of_every_running_hour() -> None:
         assert with_fan.on
         assert with_fan.heat_kwh == pytest.approx(without.heat_kwh)
         assert with_fan.electricity_kwh - without.electricity_kwh == pytest.approx(0.1)
+
+
+def test_a_fan_that_rests_at_low_output_uses_less() -> None:
+    machine = Machine(max_power_kw=1.8, extra_kw=0.032, extra_low_share=0.3)
+    assert float(machine.fan_kw(0.25)) == pytest.approx(0.0096)
+    assert float(machine.fan_kw(1.5)) == pytest.approx(0.032)

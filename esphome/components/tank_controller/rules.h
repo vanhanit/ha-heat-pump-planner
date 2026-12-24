@@ -98,18 +98,22 @@ inline float lowest(const Limits &l, float outdoor) {
   return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild) + l.adjust, HARD_MIN, HARD_MAX);
 }
 
-// Highest compressor speed for register 1002. High speed costs COP, so in mild weather it
-// is limited, and from 0 °C down to -10 °C the limit rises to `full`.
+// Highest compressor speed for register 1002. High speed costs COP, so it follows what the
+// house needs: `mild` at 0 °C and warmer, and a little more for each degree below. When that
+// is not enough the tank falls behind, and the limit rises step by step up to `full`.
 static constexpr float SPEED_LIMIT_FROM = 0.0f;
-static constexpr float SPEED_FULL_AT = -10.0f;
+static constexpr float SPEED_PER_DEGREE = 2.5f;
+static constexpr float SPEED_STEP = 5.0f;
+static constexpr uint32_t SPEED_FIRST_S = 40 * 60;  // longer than a defrost and its recovery
+static constexpr uint32_t SPEED_STEP_S = 20 * 60;
 
-inline float speed_limit(float outdoor, float mild, float full) {
+inline float speed_limit(float outdoor, float mild, float full, int steps_behind = 0) {
   if (std::isnan(full))
     return NAN;
   if (std::isnan(outdoor) || std::isnan(mild) || mild >= full)
     return full;
-  const float share = std::clamp((SPEED_LIMIT_FROM - outdoor) / (SPEED_LIMIT_FROM - SPEED_FULL_AT), 0.0f, 1.0f);
-  return mild + share * (full - mild);
+  const float cold = std::max(SPEED_LIMIT_FROM - outdoor, 0.0f);
+  return std::min(mild + SPEED_PER_DEGREE * cold + SPEED_STEP * steps_behind, full);
 }
 
 // What to write to the EcoLogic S. A written stop also stops the charge pump, and with
@@ -172,13 +176,34 @@ class Rules {
       if (in.tank <= out.target - below && this->may_start_(in.uptime_s))
         this->switch_(true, in.uptime_s);
     }
+    this->follow_(in, out.target, l);
     this->last_target_ = out.target;
     out.run = this->run_;
     out.setpoint = std::min(out.target + l.supply_above, SUPPLY_LIMIT - 1.0f);
     return out;
   }
 
+  // How many times the speed limit has been raised because the tank stays cold.
+  int steps_behind() const { return this->steps_behind_; }
+
  protected:
+  // Someone showers, or the house needs more than the limit gives: the tank stays in its
+  // lower half although the heat pump runs. Tap water comes before COP, so allow more speed
+  // step by step, and keep it until the tank is nearly warm or the charge stops.
+  void follow_(const Inputs &in, float target, const Limits &l) {
+    if (!this->run_ || std::isnan(in.tank) || in.tank >= target - 1.0f) {
+      this->steps_behind_ = 0;
+      this->behind_ = false;
+    } else if (in.tank >= target - l.start_below / 2) {
+      this->behind_ = false;
+    } else if (!this->behind_) {
+      this->behind_ = true;
+      this->behind_s_ = in.uptime_s;
+    } else if (in.uptime_s - this->behind_s_ >= (this->steps_behind_ ? SPEED_STEP_S : SPEED_FIRST_S)) {
+      this->steps_behind_++;
+      this->behind_s_ = in.uptime_s;
+    }
+  }
   bool may_start_(uint32_t now) const { return this->free_ || now - this->changed_s_ >= MIN_OFF_S; }
   bool may_stop_(uint32_t now) const { return this->free_ || now - this->changed_s_ >= MIN_RUN_S; }
   void switch_(bool run, uint32_t now) {
@@ -196,6 +221,9 @@ class Rules {
   bool store_{false};
   float last_target_{1000.0f};
   uint32_t changed_s_{0};
+  bool behind_{false};
+  uint32_t behind_s_{0};
+  int steps_behind_{0};
 };
 
 }  // namespace esphome::tank_controller

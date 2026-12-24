@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -352,3 +352,61 @@ def test_memory_drops_a_model_at_its_limit() -> None:
         0.21,
     )
     assert Memory.from_dict({"baseline": {"unknown": 1}}).baseline.saved is None
+
+
+async def test_room_fan_runs_part_of_the_hour_at_low_output(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: Any
+) -> None:
+    set_house(hass, indoor=15.0, climate="heat", power=250.0)
+    added = MockConfigEntry(
+        domain=entry.domain,
+        title=entry.title,
+        data=dict(entry.data),
+        options={**entry.options, "fan_low_output_percent": 30, "min_run_minutes": 360},
+    )
+    await setup_entry(hass, added)
+    sent: list[str] = []
+
+    async def switch(call: ServiceCall) -> None:
+        if call.data["entity_id"] == "switch.fan":
+            sent.append(call.service)
+            hass.states.async_set("switch.fan", call.service.removeprefix("turn_"))
+
+    mock_services(hass)
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("switch", service, switch)
+    coordinator = added.runtime_data
+    coordinator.store.memory.last_change = NOW
+    coordinator.settings["target"] = 15.0  # the setpoint is then already right
+    coordinator.settings["upper_margin"] = 1.0
+    await turn_on_control(hass, added)
+    fan_minutes = 0
+    for _ in range(180):
+        freezer.tick(timedelta(minutes=1))
+        await coordinator.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        fan_minutes += hass.states.get("switch.fan").state == "on"
+    assert sent[:2] == ["turn_on", "turn_off"]
+    assert 180 * 0.2 < fan_minutes < 180 * 0.4
+
+
+async def test_learns_the_offset_of_the_heat_pumps_own_sensor(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: Any
+) -> None:
+    set_house(hass, indoor=15.0, climate="heat", power=500.0)
+    await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+    memory = coordinator.store.memory
+    memory.setpoint_changed = NOW - timedelta(hours=2)
+    setpoint = coordinator.controller.climate_attr("temperature")
+    for _ in range(5):
+        freezer.tick(timedelta(minutes=1))
+        await coordinator.async_refresh()
+    assert memory.ac_offset is None  # its lowest output is not known yet
+    memory.lowest_power_kw = 0.25
+    for _ in range(30):
+        freezer.tick(timedelta(minutes=1))
+        await coordinator.async_refresh()
+    assert memory.ac_offset is not None
+    assert (memory.ac_offset - 1.0) * (setpoint - 15.0 - 1.0) >= 0
+    assert Memory.from_dict(memory.to_dict()).ac_offset == memory.ac_offset

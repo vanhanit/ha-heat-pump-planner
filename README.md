@@ -134,10 +134,11 @@ ready for ApexCharts card `data_generator`s.
 | Highest power | 1.8 kW | Electricity at full output. |
 | Lowest output | 30 % | The inverter cannot run below this share of full heat. A lower value learned from the power meter is used instead. |
 | Room fan power | 0 W | The fan runs with the heat pump; counts in the plan and the saving. |
-| Start loss | 20 % | Energy lost per start, as a share of an hour at full power. |
+| Room fan time at low output | 100 % | Part of each hour the fan runs while there is little heat to spread. |
+| Start loss | 20 % | Energy lost per start, as a share of an hour at full power. Used until it is learned. |
 | Minimum run time / pause | 120 / 30 min | |
 | Lowest setpoint | 16 °C | The heat pump's lowest setpoint in heat mode. |
-| Heat pump sensor offset | 1.0 °C | How much warmer its own sensor reads than the room. |
+| Heat pump sensor offset | 1.0 °C | How much warmer its own sensor reads than the room. Used until it is learned. |
 | Preheating | 4 h | Before a planned arrival. |
 | COP factor | 1.0 | |
 | Post-run fan | 5 min | Fan only after a stop, if the heat pump has a fan mode. |

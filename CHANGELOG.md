@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- Fixed: the room fan was not started while the plan heated (since 0.3.0). It is now looked after in every minute that needs no other command.
+- New option *Room fan time at low output*: the fan runs only that part of each hour while the heat pump is at low output, where it is a large share of the electricity. The plan and the savings count it.
+- What a start costs is learned with the heat model; the option is the first guess.
+- How much warmer the heat pump's own sensor reads than the room is learned while the heat pump regulates; the option is the first guess.
+- The lowest output is now the mean of whole hours, so the bursts after each defrost count.
+- `esphome/`: the compressor limit follows the outdoor temperature gently (2.5 RPS per degree below 0 °C) instead of being let free at -10 °C, and rises step by step when the tank stays cold. **Breaking**: use `id(tank_ctrl).speed_limit(mild, full)`.
+- `esphome/`: rests with the charge pump allowed, one slider for the tank temperature, BMS status and writes shown, measured pump points.
+
 ## 0.3.1
 
 - New option *Room fan power*: the fan runs with the heat pump, so its electricity counts in the plan and in *Saved against thermostat*. At low output it is a noticeable share.

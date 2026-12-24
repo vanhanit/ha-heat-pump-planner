@@ -26,6 +26,7 @@ from .const import (
     CONF_AC_OFFSET,
     CONF_COP_SCALE,
     CONF_DOOR,
+    CONF_FAN_LOW,
     CONF_FAN_POWER,
     CONF_INDOOR,
     CONF_INDOOR_HUMIDITY,
@@ -44,6 +45,7 @@ from .const import (
     DOOR_OPEN_LONG,
     FAN_ON_WATTS,
     FIT_DAYS,
+    FULL_OUTPUT_HOLD,
     IDLE_WATTS,
     PLAN_INTERVAL,
     POWER_HOLD,
@@ -61,17 +63,19 @@ from .const import (
     STRUCTURE_DOOR_WAIT,
     STRUCTURE_FOLLOW_H,
     SUN_HOLD,
-    THROTTLED_SHARE,
 )
 from .controller import HeatPumpController, Notifier
 from .domain.cop import CopCurve, heat_share
 from .domain.decision import (
+    OFFSET_SETTLED_S,
     Action,
     Band,
     Decision,
     Reason,
     Situation,
     decide,
+    fan_wanted,
+    learn_offset,
     make_band,
     next_setpoint,
     setpoint_base,
@@ -79,7 +83,7 @@ from .domain.decision import (
 from .domain.fit import fit_params, lowest_power, make_segments
 from .domain.humidity import dew_point, humidity_floor
 from .domain.messages import decision_text, plan_text
-from .domain.planner import Limits, Machine, Mode, Plan, make_plan
+from .domain.planner import LOW_OUTPUT, Limits, Machine, Mode, Plan, make_plan
 from .domain.thermal import advance
 from .domain.timeline import (
     corrected_outdoor,
@@ -93,6 +97,7 @@ _LOGGER = logging.getLogger(__name__)
 type HeatPumpConfigEntry = ConfigEntry[PlannerCoordinator]
 
 MAX_SETPOINT = 30.0
+REGULATING = 1.2  # times the lowest power: the heat pump can still go lower
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +149,8 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         self._limits: Limits | None = None
         self._setpoint_base: float | None = None
         self._door_seen: datetime | None = None
+        self._full_since: datetime | None = None
+        self._offset_at: datetime | None = None
 
     @property
     def indoor_entities(self) -> tuple[str, ...]:
@@ -188,6 +195,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
                 memory.params,
                 STEP / timedelta(hours=1),
                 start_bonus=memory.part_load_bonus,
+                start_loss=self._start_loss,
                 max_power_kw=float(self.conf[CONF_MAX_POWER]),
             )
         )
@@ -201,6 +209,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         if result.accepted:
             memory.params = result.params
             memory.part_load_bonus = round(result.part_load_bonus, 3)
+            memory.start_loss = round(result.start_loss, 3)
             memory.fit.message = "ok"
             self._plan_dirty = True
         elif not segments:
@@ -260,6 +269,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         running = self.controller.running
         if self._door_open():
             self._door_seen = now
+        self._learn_offset(now, indoor, running)
         mass = self._update_mass(now, indoor, outdoor)
         await self._async_plan(now, indoor, mass, outdoor, plan_band, running)
         plan = self._plan
@@ -366,6 +376,59 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         share = heat_share(watts / 1000 / top, self.store.memory.part_load_bonus)
         return float(share) * top * self.cop(outdoor)
 
+    @property
+    def _start_loss(self) -> float:
+        """Share of an hour at full power that a start costs."""
+        learned = self.store.memory.start_loss
+        return float(self.conf[CONF_START_LOSS]) / 100 if learned is None else learned
+
+    @property
+    def _ac_offset(self) -> float:
+        """How much warmer the heat pump's own sensor reads than the room."""
+        learned = self.store.memory.ac_offset
+        return float(self.conf[CONF_AC_OFFSET]) if learned is None else learned
+
+    @property
+    def _low_output(self) -> bool:
+        """Whether the heat pump holds back."""
+        top = float(self.conf[CONF_MAX_POWER]) * 1000
+        return self.controller.power_w() < LOW_OUTPUT * top
+
+    def _learn_offset(self, now: datetime, indoor: float | None, running: bool) -> None:
+        """Compare the room with the setpoint while the heat pump regulates.
+
+        That is when it holds back but is above its lowest output, with a
+        setpoint that has been the same for a while.
+        """
+        memory = self.store.memory
+        previous, self._offset_at = self._offset_at, now
+        setpoint = self.controller.climate_attr("temperature")
+        lowest = memory.lowest_power_kw
+        draught = self._door_seen is not None and (
+            now - self._door_seen < STRUCTURE_DOOR_WAIT
+        )
+        if (
+            not running
+            or draught
+            or indoor is None
+            or previous is None
+            or lowest is None
+            or not isinstance(setpoint, int | float)
+            or memory.setpoint_changed is None
+            or (now - memory.setpoint_changed).total_seconds() < OFFSET_SETTLED_S
+            or not self._low_output
+            or self.controller.power_w() < lowest * 1000 * REGULATING
+        ):
+            return
+        memory.ac_offset = learn_offset(
+            self._ac_offset,
+            option=float(self.conf[CONF_AC_OFFSET]),
+            setpoint=float(setpoint),
+            indoor=indoor,
+            hours=min((now - previous).total_seconds() / 3600, 0.1),
+        )
+        self.store.save()
+
     def _machine(self) -> Machine:
         """Return the heat pump, with what was learned about its low output."""
         memory = self.store.memory
@@ -379,9 +442,10 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             max_power_kw=top,
             min_share=share,
             part_load_bonus=memory.part_load_bonus,
-            start_loss=float(self.conf[CONF_START_LOSS]) / 100,
+            start_loss=self._start_loss,
             min_run_hours=max(1, round(float(self.conf[CONF_MIN_RUN]) / 60)),
             extra_kw=float(self.conf[CONF_FAN_POWER]) / 1000,
+            extra_low_share=float(self.conf[CONF_FAN_LOW]) / 100,
         )
 
     def _update_baseline(
@@ -404,7 +468,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         machine = self._machine()
         power_kw = self.controller.power_w() / 1000
         if power_kw * 1000 > RUNNING_WATTS:
-            power_kw += machine.extra_kw
+            power_kw += self._fan_kw(machine)
         memory.baseline.update(
             now,
             air=indoor,
@@ -417,6 +481,14 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             machine=machine,
         )
         self.store.save()
+
+    def _fan_kw(self, machine: Machine) -> float:
+        """Power of the room fan now; its mean when its state is not known."""
+        fan = self.controller.fan
+        state = self.hass.states.get(fan) if fan else None
+        if state is None:
+            return float(machine.fan_kw(self.controller.power_w() / 1000))
+        return machine.extra_kw if state.state == STATE_ON else 0.0
 
     def _update_mass(
         self, now: datetime, indoor: float | None, outdoor: float | None
@@ -464,8 +536,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             minimum=band.lower,
             target=band.target,
             upper=band.upper,
-            lowest_hold=float(self.conf[CONF_AC_MIN_SETPOINT])
-            - float(self.conf[CONF_AC_OFFSET]),
+            lowest_hold=float(self.conf[CONF_AC_MIN_SETPOINT]) - self._ac_offset,
         )
         self._limits = limits
         machine = self._machine()
@@ -510,20 +581,15 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         lowest = float(self.conf[CONF_AC_MIN_SETPOINT])
         highest = self.controller.climate_attr("max_temp") or MAX_SETPOINT
         step = self.controller.climate_attr("target_temp_step") or 0.5
-        base = setpoint_base(
-            aim, float(self.conf[CONF_AC_OFFSET]), lowest, float(highest), float(step)
-        )
+        base = setpoint_base(aim, self._ac_offset, lowest, float(highest), float(step))
         changed = self.store.memory.setpoint_changed
         current = self.controller.climate_attr("temperature")
         previous, self._setpoint_base = self._setpoint_base, base
-        throttled = self.controller.power_w() < (
-            THROTTLED_SHARE * float(self.conf[CONF_MAX_POWER]) * 1000
-        )
         return next_setpoint(
             base=base,
             previous_base=previous,
             highest=float(highest),
-            throttled=throttled,
+            throttled=self._low_output,
             current=float(current) if isinstance(current, int | float) else None,
             running=running,
             indoor=indoor,
@@ -563,7 +629,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             job = controller.async_clear_stale()
         elif decision.action is Action.OFF and running and guard:
             job = controller.async_stop(level, text, since_s / 3600)
-        else:
+        if job is None:
             job = self._housekeeping(now)
         if job is not None:
             self._action = self.config_entry.async_create_background_task(
@@ -580,10 +646,12 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         await self.async_request_refresh()
 
     def _housekeeping(self, now: datetime) -> Coroutine[Any, Any, Any] | None:
-        """Fan on after 5 min of heating; cut the standby power after 5 min."""
+        """Run the fan while heating; cut the standby power after 5 min off."""
         watts = self.controller.power_w()
         self._high_since = (self._high_since or now) if watts > FAN_ON_WATTS else None
         self._low_since = (self._low_since or now) if watts < IDLE_WATTS else None
+        self._full_since = None if self._low_output else (self._full_since or now)
+        full = self._full_since and now - self._full_since >= FULL_OUTPUT_HOLD
         fan = self.controller.fan
         fan_state = self.hass.states.get(fan) if fan else None
         if (
@@ -591,9 +659,18 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             and now - self._high_since >= POWER_HOLD
             and self.controller.running
             and fan_state is not None
-            and fan_state.state != STATE_ON
         ):
-            return self.controller.async_fan_on()
+            on = fan_state.state == STATE_ON
+            wanted = fan_wanted(
+                on=on,
+                since_s=(now - fan_state.last_changed).total_seconds(),
+                low_output=not full,
+                low_share=float(self.conf[CONF_FAN_LOW]) / 100,
+            )
+            if wanted and not on:
+                return self.controller.async_fan_on()
+            if on and not wanted:
+                return self.controller.async_fan_off()
         if (
             self._low_since
             and now - self._low_since >= POWER_HOLD

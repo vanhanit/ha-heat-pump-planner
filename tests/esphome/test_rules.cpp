@@ -65,11 +65,23 @@ static void the_pump_may_run_while_the_compressor_rests() {
 }
 static void speed_is_limited_only_in_mild_weather() {
   CHECK(speed_limit(5, 45, 120) == 45 && speed_limit(0, 45, 120) == 45);
-  CHECK(speed_limit(-5, 45, 120) == 82.5f);
-  CHECK(speed_limit(-10, 45, 120) == 120 && speed_limit(-25, 45, 120) == 120);
+  CHECK(speed_limit(-10, 30, 120) == 55 && speed_limit(-20, 30, 120) == 80);
+  CHECK(speed_limit(-60, 30, 120) == 120);
+  CHECK(speed_limit(0, 30, 120, 2) == 40 && speed_limit(0, 30, 120, 50) == 120);
   CHECK(speed_limit(NAN, 45, 120) == 120 && speed_limit(5, NAN, 120) == 120);  // never too cold
   CHECK(speed_limit(5, 45, 30) == 30);  // the full limit is the highest
   CHECK(std::isnan(speed_limit(5, 45, NAN)));  // not set: nothing to write
+}
+static void a_tank_that_stays_cold_gets_more_speed() {
+  Rules r; Limits l; Strategy none;  // target 48, start at 44, lower half below 46
+  auto step = [&](uint32_t minute, float tank) { r.step(at(minute * 60, tank), l, none); return r.steps_behind(); };
+  CHECK(step(0, 43) == 0 && step(39, 43) == 0);
+  CHECK(step(40, 43) == 1 && step(59, 43) == 1 && step(60, 43) == 2);
+  CHECK(step(70, 46.5f) == 2 && step(200, 46.5f) == 2);  // enough speed: keep it
+  CHECK(step(210, 47.5f) == 0);
+  Rules d;
+  auto dip = [&](uint32_t minute, float tank) { d.step(at(minute * 60, tank, T0, 6, STATUS_DEFROST), l, none); return d.steps_behind(); };
+  CHECK(dip(0, 46.5f) == 0 && dip(5, 36) == 0 && dip(25, 46.5f) == 0 && dip(50, 45) == 0);  // a defrost
 }
 static void restart_carries_on() {
   Rules r; Limits l; Strategy none;
@@ -121,7 +133,7 @@ static void two_weeks_alone() {
   CHECK(starts < 14 * 24);
 }
 int main() {
-  lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); strategy_refuses_nonsense(); local_rules_start_and_stop();
+  lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); a_tank_that_stays_cold_gets_more_speed(); strategy_refuses_nonsense(); local_rules_start_and_stop();
   restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");

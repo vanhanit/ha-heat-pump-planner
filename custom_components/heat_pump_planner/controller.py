@@ -250,6 +250,10 @@ class HeatPumpController:
         if self.fan is not None and not self._is(self.fan, STATE_ON):
             await self._switch(self.fan, True)
 
+    async def async_fan_off(self) -> None:
+        """Pause the room fan while heating at low output."""
+        await self._switch(self.fan, False)
+
     async def async_idle_cut(self, level: str) -> None:
         """Cut the standby power: socket and fan off while the pump is off."""
         state = self.hass.states.get(self.climate)

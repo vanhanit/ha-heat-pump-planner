@@ -96,7 +96,8 @@ class Baseline:
             cop = machine.cop(outdoor) * float(
                 part_load_factor(result.output_share, machine.part_load_bonus)
             )
-            used = heat / cop + machine.extra_kw * hours
+            used = heat / cop
+            used += float(machine.fan_kw(used / hours)) * hours
             self.heat_kwh += heat
             self.kwh += used
             self.cost += used * price

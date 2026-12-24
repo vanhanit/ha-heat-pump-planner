@@ -132,7 +132,12 @@ MAX_KW = 1.8
 
 
 def _history(
-    params: ThermalParams, hours: int, step: timedelta, *, bonus: float = 0.0
+    params: ThermalParams,
+    hours: int,
+    step: timedelta,
+    *,
+    bonus: float = 0.0,
+    start_loss: float = 0.0,
 ) -> list[Row]:
     """Measured history of a building with ``params``, heated in bursts."""
     cop = CopCurve()
@@ -158,7 +163,10 @@ def _history(
                 round(float(mass), 2),
             )
         )
-        heat = float(heat_share(power / MAX_KW, bonus)) * MAX_KW * cop(float(outdoor))
+        useful = power
+        if power and not (rows[-2].power_kw if len(rows) > 1 else 0):
+            useful -= start_loss * MAX_KW / (step / timedelta(hours=1))
+        heat = float(heat_share(useful / MAX_KW, bonus)) * MAX_KW * cop(float(outdoor))
         air, mass = advance(params, air, mass, outdoor, heat, step / timedelta(hours=1))
     return rows
 
@@ -179,6 +187,18 @@ def test_fit_learns_the_model_and_the_low_output_from_history() -> None:
     assert 0.5 < result.part_load_bonus < 0.75  # held near its usual 0.5
     assert simulation_errors(result.params, segments, 0.25).size > 0
     assert lowest_power(segments, STEP) == pytest.approx(0.25)
+
+
+def test_fit_learns_what_a_start_costs() -> None:
+    def learned(loss: float) -> float:
+        rows = _history(PARAMS, 96, STEP, bonus=0.5, start_loss=loss)
+        rows = [replace(r, power_kw=1.5 if r.power_kw else 0.0) for r in rows]
+        segments = make_segments(rows, STEP, CopCurve())
+        return fit_params(
+            segments, PARAMS, 0.25, start_bonus=0.5, max_power_kw=MAX_KW
+        ).start_loss
+
+    assert learned(0.02) < learned(0.2)
 
 
 def test_fit_recovers_from_a_model_gone_astray() -> None:
@@ -225,6 +245,11 @@ def test_lowest_power_needs_steady_running() -> None:
         for i, r in enumerate(_history(PARAMS, 24, STEP))
     ]
     assert lowest_power(make_segments(rows, STEP, CopCurve()), STEP) is None
+    # A burst after a defrost every hour belongs to the lowest output.
+    rows = [replace(r, power_kw=1.0 if i % 4 == 0 else 0.2) for i, r in enumerate(rows)]
+    assert lowest_power(make_segments(rows, STEP, CopCurve()), STEP) == pytest.approx(
+        0.4
+    )
 
 
 def test_segments_split_at_gaps_and_stuck_sensors() -> None:

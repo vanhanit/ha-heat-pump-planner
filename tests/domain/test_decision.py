@@ -8,6 +8,8 @@ from custom_components.heat_pump_planner.domain.decision import (
     Reason,
     Situation,
     decide,
+    fan_wanted,
+    learn_offset,
     make_band,
     next_setpoint,
     setpoint_base,
@@ -120,6 +122,28 @@ def test_setpoint_base_is_rounded_to_the_nearest_step() -> None:
     assert setpoint_base(10, 1.0, 16, 30, 1.0) == 16
     assert setpoint_base(17.2, 1.0, 16, 30, 0.5) == 18
     assert setpoint_base(40, 1.0, 16, 30, 0) == 30
+
+
+def test_room_fan_rests_at_low_output() -> None:
+    def wanted(on: bool, minutes: float, low: bool = True, share: float = 0.3) -> bool:
+        return fan_wanted(on=on, since_s=minutes * 60, low_output=low, low_share=share)
+
+    assert wanted(True, 17)
+    assert not wanted(True, 19)
+    assert not wanted(False, 41)
+    assert wanted(False, 43)
+    assert wanted(False, 1, low=False)  # much heat to spread
+    assert wanted(True, 600, share=1.0)
+
+
+def test_offset_follows_the_heat_pumps_own_sensor_slowly() -> None:
+    offset = 1.0
+    for _ in range(24):
+        offset = learn_offset(offset, option=1.0, setpoint=19, indoor=16.5, hours=1)
+    assert offset == pytest.approx(1.95, abs=0.05)
+    for _ in range(500):
+        offset = learn_offset(offset, option=1.0, setpoint=25, indoor=15, hours=1)
+    assert offset == 4.0  # no further than 3 from the option
 
 
 def test_setpoint_is_trimmed_towards_the_aim() -> None:
