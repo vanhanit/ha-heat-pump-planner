@@ -134,3 +134,19 @@ def test_limits() -> None:
     assert Limits(8, 17, 19).aim(Mode.FLOOR) == pytest.approx(8.3)
     with pytest.raises(ValueError, match="minimum"):
         Limits(minimum=20, target=17, upper=19)
+
+
+def test_a_fan_adds_to_the_electricity_of_every_running_hour() -> None:
+    def steps(machine: Machine) -> tuple:
+        # Far under the minimum: both plans must run in every hour.
+        return make_plan(
+            hours([0.1] * 3), 7.0, 7.0, DEFAULT_PARAMS, LIMITS, machine
+        ).steps
+
+    for without, with_fan in zip(
+        steps(Machine()), steps(Machine(extra_kw=0.1)), strict=True
+    ):
+        assert without.on
+        assert with_fan.on
+        assert with_fan.heat_kwh == pytest.approx(without.heat_kwh)
+        assert with_fan.electricity_kwh - without.electricity_kwh == pytest.approx(0.1)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- New option *Room fan power*: the fan runs with the heat pump, so its electricity counts in the plan and in *Saved against thermostat*. At low output it is a noticeable share.
+
 ## 0.3.0
 
 - The setpoint follows what the plan aims at in the present hour, rounded to the nearest degree. It used the highest temperature of the whole run, rounded up, so the heat pump ran at full power, overshot the upper limit and stopped and started. While the room overshoots, the setpoint is lowered step by step; when the heat pump holds back although the room is too cold, it is raised by at most 2 °C. The setpoint is now also adjusted during the minimum run time.

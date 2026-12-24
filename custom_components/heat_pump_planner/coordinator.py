@@ -26,6 +26,7 @@ from .const import (
     CONF_AC_OFFSET,
     CONF_COP_SCALE,
     CONF_DOOR,
+    CONF_FAN_POWER,
     CONF_INDOOR,
     CONF_INDOOR_HUMIDITY,
     CONF_MAX_POWER,
@@ -380,6 +381,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             part_load_bonus=memory.part_load_bonus,
             start_loss=float(self.conf[CONF_START_LOSS]) / 100,
             min_run_hours=max(1, round(float(self.conf[CONF_MIN_RUN]) / 60)),
+            extra_kw=float(self.conf[CONF_FAN_POWER]) / 1000,
         )
 
     def _update_baseline(
@@ -399,6 +401,10 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             return
         if indoor is None or mass is None or outdoor is None or price is None:
             return
+        machine = self._machine()
+        power_kw = self.controller.power_w() / 1000
+        if power_kw * 1000 > RUNNING_WATTS:
+            power_kw += machine.extra_kw
         memory.baseline.update(
             now,
             air=indoor,
@@ -406,9 +412,9 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             outdoor=outdoor,
             target=target,
             price=price,
-            power_kw=self.controller.power_w() / 1000,
+            power_kw=power_kw,
             params=memory.params,
-            machine=self._machine(),
+            machine=machine,
         )
         self.store.save()
 

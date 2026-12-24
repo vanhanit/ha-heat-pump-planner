@@ -133,6 +133,7 @@
           "notify_service": "Notify service",
           "max_power_kw": "Highest power",
           "min_output_percent": "Lowest output",
+          "fan_power_w": "Room fan power",
           "start_loss_percent": "Start loss",
           "min_run_minutes": "Minimum run time",
           "min_off_minutes": "Minimum pause",
@@ -153,7 +154,8 @@
           "preheat_hours": "Hours before a planned arrival to heat to the comfort temperature.",
           "cop_scale": "Scales the COP curve (1 = Panasonic HZ9RKE).",
           "post_run_minutes": "Minutes of fan-only after a stop, if the heat pump has fan mode.",
-          "sensor_max_age_minutes": "A sensor that stops reporting or is unknown after a restart is read as its last value for this long."
+          "sensor_max_age_minutes": "A sensor that stops reporting or is unknown after a restart is read as its last value for this long.",
+          "fan_power_w": "What the room fan draws. It runs with the heat pump, so it makes long runs at low output cost more."
         }
       },
       "house": {

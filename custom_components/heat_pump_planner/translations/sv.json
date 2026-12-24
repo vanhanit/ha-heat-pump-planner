@@ -133,6 +133,7 @@
           "notify_service": "Notistjänst",
           "max_power_kw": "Högsta effekt",
           "min_output_percent": "Lägsta effekt",
+          "fan_power_w": "Rumsfläktens effekt",
           "start_loss_percent": "Start/stopp-förlust",
           "min_run_minutes": "Minsta gångtid",
           "min_off_minutes": "Minsta vilotid",
@@ -153,7 +154,8 @@
           "preheat_hours": "Timmar före planerad ankomst att värma till komforttemperaturen.",
           "cop_scale": "Skalar COP-kurvan (1 = Panasonic HZ9RKE).",
           "post_run_minutes": "Minuter med bara fläkt efter stopp, om värmepumpen har fläktläge.",
-          "sensor_max_age_minutes": "En sensor som slutar rapportera, eller är okänd efter en omstart, läses som sitt senaste värde så här länge."
+          "sensor_max_age_minutes": "En sensor som slutar rapportera, eller är okänd efter en omstart, läses som sitt senaste värde så här länge.",
+          "fan_power_w": "Vad rumsfläkten drar. Den går samtidigt som värmepumpen och gör långa körningar på låg effekt dyrare."
         }
       },
       "house": {

@@ -91,6 +91,7 @@ class Machine:
     part_load_bonus: float = 0.25
     start_loss: float = 0.2  # share of an hour at full power lost per start
     min_run_hours: int = 2
+    extra_kw: float = 0.0  # a room fan that runs along with it
 
     def max_heat(self, outdoor: float) -> float:
         """Most heat (kW) at ``outdoor`` °C."""
@@ -233,6 +234,8 @@ class _Model:
             result.output_share, self.machine.part_load_bonus
         )
         electricity = np.asarray(result.heat_kwh / cop, dtype=float)
+        if mode is not Mode.OFF:
+            electricity = electricity + self.machine.extra_kw * hour.hours
         deficit = np.maximum(limits.target - limits.soft_margin - new_air, 0.0)
         penalty = self.comfort_price * hour.hours * (deficit + 0.5 * deficit**2)
         penalty = penalty + np.where(new_air < limits.minimum, BIG, 0.0)

@@ -15,6 +15,7 @@ CONF_POWER: Final = "power"
 CONF_FAN: Final = "fan"
 CONF_INDOOR: Final = "indoor"
 CONF_STRUCTURE: Final = "structure"
+CONF_FAN_POWER: Final = "fan_power_w"
 CONF_INDOOR_HUMIDITY: Final = "indoor_humidity"
 CONF_OUTDOOR: Final = "outdoor"
 CONF_WEATHER: Final = "weather"
@@ -52,6 +53,7 @@ DEFAULT_OPTIONS: Final[dict[str, float | str]] = {
     CONF_NOTIFY: "",
     CONF_MAX_POWER: 1.8,
     CONF_MIN_SHARE: 30,
+    CONF_FAN_POWER: 0.0,
     CONF_START_LOSS: 20,
     CONF_MIN_RUN: 120,
     CONF_MIN_OFF: 30,
