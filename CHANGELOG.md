@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `esphome/`: the compressor limit only rises when the tank does not get warmer, and a defrost no longer counts as falling behind.
+
 ## 0.4.0
 
 - Fixed: the room fan was not started while the plan heated (since 0.3.0). It is now looked after in every minute that needs no other command.

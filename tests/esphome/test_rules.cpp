@@ -75,13 +75,27 @@ static void speed_is_limited_only_in_mild_weather() {
 static void a_tank_that_stays_cold_gets_more_speed() {
   Rules r; Limits l; Strategy none;  // target 48, start at 44, lower half below 46
   auto step = [&](uint32_t minute, float tank) { r.step(at(minute * 60, tank), l, none); return r.steps_behind(); };
-  CHECK(step(0, 43) == 0 && step(39, 43) == 0);
-  CHECK(step(40, 43) == 1 && step(59, 43) == 1 && step(60, 43) == 2);
-  CHECK(step(70, 46.5f) == 2 && step(200, 46.5f) == 2);  // enough speed: keep it
+  CHECK(step(0, 43) == 0 && step(20, 43) == 0 && step(39, 43) == 0);
+  CHECK(step(40, 43) == 1 && step(59, 43) == 1 && step(60, 43.5f) == 2);
+  CHECK(step(80, 44.6f) == 2);  // it gets warmer: enough speed
+  CHECK(step(90, 46.5f) == 2 && step(200, 46.5f) == 2);
   CHECK(step(210, 47.5f) == 0);
-  Rules d;
-  auto dip = [&](uint32_t minute, float tank) { d.step(at(minute * 60, tank, T0, 6, STATUS_DEFROST), l, none); return d.steps_behind(); };
-  CHECK(dip(0, 46.5f) == 0 && dip(5, 36) == 0 && dip(25, 46.5f) == 0 && dip(50, 45) == 0);  // a defrost
+}
+// The evening of 2026-12-24, return temperature every 5 minutes from 16:50. The first
+// version of the rule went on to 55 RPS through a defrost and while the tank got warmer.
+static void speed_steps_stop_when_the_tank_warms() {
+  const float tank[] = {44.7f, 43.9f, 40.9f, 40.5f, 41.4f, 41.7f, 41.1f, 40.9f, 40.8f, 40.8f,
+                        41.0f, 41.1f, 41.0f, 41.0f, 41.0f, 41.8f, 42.5f, 43.5f, 42.7f, 39.7f,
+                        37.9f, 37.8f, 38.5f, 39.6f, 41.6f, 43.0f, 44.4f, 45.5f};
+  Rules r; Limits l; Strategy none;
+  l.mild = 47; l.cold = 47; l.start_below = 6;
+  int highest = 0;
+  for (uint32_t i = 0; i < sizeof(tank) / sizeof(tank[0]); i++) {
+    const bool defrost = i >= 17 && i < 20;
+    r.step(at(i * 300, tank[i], T0, 6, defrost ? STATUS_DEFROST : STATUS_HEATING), l, none);
+    highest = std::max(highest, r.steps_behind());
+  }
+  CHECK(highest == 2);
 }
 static void restart_carries_on() {
   Rules r; Limits l; Strategy none;
@@ -134,7 +148,7 @@ static void two_weeks_alone() {
 }
 int main() {
   lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); a_tank_that_stays_cold_gets_more_speed(); strategy_refuses_nonsense(); local_rules_start_and_stop();
-  restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
+  speed_steps_stop_when_the_tank_warms(); restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");
 }

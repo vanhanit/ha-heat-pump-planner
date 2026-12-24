@@ -32,8 +32,8 @@ pump alarms. Nothing on the ESP can prevent that; keep a second heat source on.
 - The supply setpoint is the tank target plus `supply_above`.
 - `id(tank_ctrl).speed_limit(mild, full)` gives a speed for register 1002: `mild` from 0 °C
   up, and 2.5 RPS more per degree below. When a charge leaves the tank in its lower half
-  for 40 minutes the limit rises by 5 RPS, and again every 20 minutes, up to `full`, so
-  showers are not left with cool water. Call it from the YAML that writes 1002.
+  for 40 minutes and it warms less than 1 °C in 20 minutes, the limit rises by 5 RPS, and
+  again every 20 minutes, up to `full`. A defrost starts the count over. Call it from the YAML that writes 1002.
   On the real one 24 to 45 RPS gave a COP of 2.7 to 2.8, and 60 to 70 RPS 2.3.
 
 With `enable` off it calculates and shows everything but writes nothing. With it on,

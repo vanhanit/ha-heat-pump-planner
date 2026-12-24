@@ -104,8 +104,8 @@ inline float lowest(const Limits &l, float outdoor) {
 static constexpr float SPEED_LIMIT_FROM = 0.0f;
 static constexpr float SPEED_PER_DEGREE = 2.5f;
 static constexpr float SPEED_STEP = 5.0f;
-static constexpr uint32_t SPEED_FIRST_S = 40 * 60;  // longer than a defrost and its recovery
-static constexpr uint32_t SPEED_STEP_S = 20 * 60;
+static constexpr uint32_t SPEED_WATCH_S = 20 * 60;
+static constexpr float SPEED_WARMING = 1.0f;  // °C in that time: the speed is enough
 
 inline float speed_limit(float outdoor, float mild, float full, int steps_behind = 0) {
   if (std::isnan(full))
@@ -187,21 +187,28 @@ class Rules {
   int steps_behind() const { return this->steps_behind_; }
 
  protected:
-  // Someone showers, or the house needs more than the limit gives: the tank stays in its
-  // lower half although the heat pump runs. Tap water comes before COP, so allow more speed
-  // step by step, and keep it until the tank is nearly warm or the charge stops.
+  // The house or a shower takes more than the limit gives: the tank stays in its lower half
+  // and does not get warmer. Tap water comes before COP, so allow more speed step by step,
+  // and keep it until the tank is nearly warm or the charge stops. A defrost cools the tank
+  // without being a lack of speed, so the watch starts over after it.
   void follow_(const Inputs &in, float target, const Limits &l) {
     if (!this->run_ || std::isnan(in.tank) || in.tank >= target - 1.0f) {
       this->steps_behind_ = 0;
-      this->behind_ = false;
-    } else if (in.tank >= target - l.start_below / 2) {
-      this->behind_ = false;
-    } else if (!this->behind_) {
-      this->behind_ = true;
-      this->behind_s_ = in.uptime_s;
-    } else if (in.uptime_s - this->behind_s_ >= (this->steps_behind_ ? SPEED_STEP_S : SPEED_FIRST_S)) {
-      this->steps_behind_++;
-      this->behind_s_ = in.uptime_s;
+      this->watching_ = false;
+    } else if (in.status == STATUS_DEFROST || in.tank >= target - l.start_below / 2) {
+      this->watching_ = false;
+    } else if (!this->watching_) {
+      this->watching_ = true;
+      this->settled_ = false;
+      this->watch_s_ = in.uptime_s;
+      this->watch_tank_ = in.tank;
+    } else if (in.uptime_s - this->watch_s_ >= SPEED_WATCH_S) {
+      // The first period only lets the temperatures settle.
+      if (this->settled_ && in.tank < this->watch_tank_ + SPEED_WARMING)
+        this->steps_behind_++;
+      this->settled_ = true;
+      this->watch_s_ = in.uptime_s;
+      this->watch_tank_ = in.tank;
     }
   }
   bool may_start_(uint32_t now) const { return this->free_ || now - this->changed_s_ >= MIN_OFF_S; }
@@ -221,8 +228,10 @@ class Rules {
   bool store_{false};
   float last_target_{1000.0f};
   uint32_t changed_s_{0};
-  bool behind_{false};
-  uint32_t behind_s_{0};
+  bool watching_{false};
+  bool settled_{false};
+  uint32_t watch_s_{0};
+  float watch_tank_{0};
   int steps_behind_{0};
 };
 
