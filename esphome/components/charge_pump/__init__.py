@@ -1,5 +1,7 @@
 """Run a heat pump's charge pump at the temperature difference that costs least."""
 
+import itertools
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.const import (
@@ -10,10 +12,10 @@ from esphome.const import (
     UNIT_PERCENT,
 )
 
-from esphome.components import number, output, sensor, switch
+from esphome.components import output, sensor, switch
 
 CODEOWNERS = ["@vanhanit"]
-AUTO_LOAD = ["number", "output", "sensor", "switch"]
+AUTO_LOAD = ["output", "sensor", "switch"]
 
 pump_ns = cg.esphome_ns.namespace("charge_pump")
 ChargePump = pump_ns.class_("ChargePump", cg.PollingComponent)
@@ -25,9 +27,6 @@ REFERENCES = {
     "supply": sensor.Sensor,
     "return": sensor.Sensor,
     "outdoor": sensor.Sensor,
-    "slowest": number.Number,
-    "max_power": number.Number,
-    "max_flow": number.Number,
 }
 OPTIONAL = {"wire": sensor.Sensor}
 OUTPUTS = {"pwm": output.FloatOutput, "relay": output.BinaryOutput}
@@ -45,12 +44,30 @@ SENSORS = {
     ),
 }
 
+
+def _rising(points):
+    for before, after in itertools.pairwise(points):
+        if any(after[key] <= before[key] for key in POINT):
+            raise cv.Invalid("Every value must rise from one point to the next")
+    return points
+
+
+POINT = ("command", "flow", "power")
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(ChargePump),
             **{cv.Required(k): cv.use_id(v) for k, v in REFERENCES.items()},
             **{cv.Optional(k): cv.use_id(v) for k, v in OPTIONAL.items()},
+            # Measured: what the pump gives and uses at each command.
+            cv.Required("curve"): cv.All(
+                cv.ensure_list(
+                    {cv.Required(k): cv.positive_not_null_float for k in POINT}
+                ),
+                cv.Length(min=2),
+                _rising,
+            ),
             # Both or none: without the relay nothing gives the wire back.
             **{cv.Inclusive(k, "drive"): cv.use_id(v) for k, v in OUTPUTS.items()},
             cv.Optional("lowest_command", default=30): cv.float_range(min=15, max=100),
@@ -68,6 +85,8 @@ async def to_code(config):
     for key in (*REFERENCES, *OPTIONAL, *OUTPUTS):
         if key in config:
             cg.add(getattr(var, f"set_{key}")(await cg.get_variable(config[key])))
+    for point in config["curve"]:
+        cg.add(var.add_point(*(point[key] for key in POINT)))
     for key in ("lowest_command", "efficiency"):
         cg.add(getattr(var, f"set_{key}")(config[key]))
     for key in SENSORS:

@@ -31,6 +31,7 @@ enum class Reason : uint8_t { PLAN, REST, RULES, NO_SENSOR, TOO_HOT };
 struct Limits {
   float mild{48.0f};        // lowest tank temperature at +6 °C outdoors and warmer
   float cold{53.0f};        // lowest at -18 °C and colder; linear in between
+  float adjust{0.0f};       // the user's shift of the whole line between them
   float maximum{53.0f};     // the strategy may not go above this
   float start_below{4.0f};  // charge again this far below the target
   float stop_above{1.0f};
@@ -94,7 +95,39 @@ inline float lowest(const Limits &l, float outdoor) {
   float share = 1.0f;
   if (!std::isnan(outdoor))
     share = std::clamp((MILD_OUTDOOR - outdoor) / (MILD_OUTDOOR - COLD_OUTDOOR), 0.0f, 1.0f);
-  return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild), HARD_MIN, HARD_MAX);
+  return std::clamp(l.mild + share * (std::max(l.cold, l.mild) - l.mild) + l.adjust, HARD_MIN, HARD_MAX);
+}
+
+// Highest compressor speed for register 1002. High speed costs COP, so in mild weather it
+// is limited, and from 0 °C down to -10 °C the limit rises to `full`.
+static constexpr float SPEED_LIMIT_FROM = 0.0f;
+static constexpr float SPEED_FULL_AT = -10.0f;
+
+inline float speed_limit(float outdoor, float mild, float full) {
+  if (std::isnan(full))
+    return NAN;
+  if (std::isnan(outdoor) || std::isnan(mild) || mild >= full)
+    return full;
+  const float share = std::clamp((SPEED_LIMIT_FROM - outdoor) / (SPEED_LIMIT_FROM - SPEED_FULL_AT), 0.0f, 1.0f);
+  return mild + share * (full - mild);
+}
+
+// What to write to the EcoLogic S. A written stop also stops the charge pump, and with
+// it the frost protection: below +2 °C outdoors water must move through the outdoor
+// unit. So a stop is only written until the compressor stands still. After that the
+// heat pump is allowed to run, but with a setpoint far below the tank.
+static constexpr float REST_SETPOINT = 30.0f;
+
+struct Command {
+  bool start{false};
+  float setpoint{0};
+};
+
+inline Command command(const Output &out, int status) {
+  if (out.run)
+    return {true, out.setpoint};
+  const bool running = status == STATUS_HEATING || status == STATUS_DEFROST;
+  return {!running && status >= 0 && out.reason != Reason::TOO_HOT, REST_SETPOINT};
 }
 
 class Rules {

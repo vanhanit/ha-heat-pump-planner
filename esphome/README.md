@@ -30,8 +30,13 @@ pump alarms. Nothing on the ESP can prevent that; keep a second heat source on.
   raises it) and stops `stop_above` over it. At least 15 min on and 10 min off.
   It is never stopped in a defrost. A supply of 63 °C stops it at once.
 - The supply setpoint is the tank target plus `supply_above`.
+- `speed_limit(outdoor, mild, full)` in `rules.h` gives a speed for register 1002: `mild`
+  from 0 °C up, rising to `full` at -10 °C. Call it from the YAML that writes 1002.
+  On the real one 24 to 45 RPS gave a COP of 2.7 to 2.8, and 60 to 70 RPS 2.3.
 
-With `enable` off it calculates and shows everything but writes nothing.
+With `enable` off it calculates and shows everything but writes nothing. With it on,
+every write is logged, and `link_sensor` tells how it goes: `off`, `waiting`,
+`answered` or `no_answer`.
 
 ## Required around it
 
@@ -60,6 +65,7 @@ tank_controller:
   status: heat_pump_status            # register 62017
   minimum_mild: tank_min_mild         # numbers
   minimum_cold: tank_min_cold
+  adjust: tank_adjust                 # optional: moves both, for one slider in Home Assistant
   maximum: tank_max
   setpoint_scale: 10                  # 48.0 °C is written as 480
 ```
@@ -67,10 +73,18 @@ tank_controller:
 In the planner, set *Tank strategy action* to
 `esphome.<device>_set_strategy` and leave *Tank setpoint* empty.
 
-## Not confirmed on a real EcoLogic S yet
+## Seen on a real EcoLogic S
 
-- **The scale of register 1001.** CTC's list gives none. Other temperatures use
-  0.1 °C, hence `setpoint_scale: 10`.
+- **1001 is the supply temperature in 0.1 °C** ("Börvärde framledning" in the Swedish
+  manual), not a pump speed. 530 shows as 53.0 °C.
+- **Write 1002 too**, or the EcoLogic shows the warning E200 for as long as BMS control
+  is on. This component doesn't write it. The scale is **0.1 RPS**: 1200 is 120 RPS,
+  and 120 slows the compressor to its lowest speed.
+- With BMS control off in the EcoLogic, a written start is answered but ignored.
+- A written stop also **stops the charge pump, and with it the frost protection** (CTC:
+  the pump runs all the time below +2 °C outdoors). So when the compressor stands still
+  the component writes a start again, with a setpoint of 30 °C.
+- A written stop is obeyed: the compressor stood still within 35 seconds.
 - What the *confirmed* sensor can tell: that the EcoLogic answered the writes,
   not that it follows them. Check the heat pump's status as well.
 
@@ -104,6 +118,23 @@ read-only), so to act on it the ESP must drive the pump's iPWM wire.
   one gives 100 % even if all the others are wrong.
 
 Without `pwm` and `relay` it only shows what it would do.
+
+`curve` describes the pump with measured points, at least two. Read the flow from
+the pump's iPWM output and the power from a meter at each command the heat pump uses:
+
+```yaml
+charge_pump:
+  id: pump_ctrl
+  curve:   # Wilo Para 25/8-75 on an EcoLogic S
+    - {command: 25, flow: 1.3, power: 3}
+    - {command: 38, flow: 8.2, power: 6}
+    - {command: 100, flow: 35, power: 71}
+```
+
+Don't calculate them from the pump's data sheet. The EcoLogic's signal has slow edges,
+so the pump sees another duty than the one asked for. A clean signal from the ESP gives
+another curve: measure again before it drives the pump. In lambdas, `id(pump_ctrl).pump()`
+has `flow(command)` and `power(flow)`.
 
 ## Wiring, when it should drive the pump
 

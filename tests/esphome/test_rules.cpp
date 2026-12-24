@@ -16,6 +16,16 @@ static void lowest_follows_the_outdoor_temperature() {
   CHECK(lowest(l, -30) == 53);
   CHECK(lowest(l, NAN) == 53);
 }
+static void adjust_moves_the_whole_line() {
+  Rules r; Limits l; Strategy none;
+  l.adjust = -2;
+  CHECK(lowest(l, 10) == 46 && lowest(l, -30) == 51);
+  l.adjust = -40;
+  CHECK(lowest(l, 10) == HARD_MIN);
+  l.adjust = 3;
+  auto o = r.step(at(0, 46.9f), l, none);
+  CHECK(o.run && o.target == 51 && o.setpoint == 55);
+}
 static void strategy_refuses_nonsense() {
   Strategy s;
   CHECK(s.set(T0, 60, {50, 0, 48}));
@@ -39,6 +49,27 @@ static void local_rules_start_and_stop() {
   CHECK(!r.step(at(60 + MIN_RUN_S, 49.5f), l, none).run);
   CHECK(!r.step(at(120 + MIN_RUN_S, 40), l, none).run);  // minimum pause
   CHECK(r.step(at(60 + MIN_RUN_S + MIN_OFF_S, 40), l, none).run);
+}
+static void the_pump_may_run_while_the_compressor_rests() {
+  Output rest; rest.setpoint = 50;
+  CHECK(!command(rest, STATUS_HEATING).start && !command(rest, STATUS_DEFROST).start);
+  for (int status : {0, 1, 2}) {
+    auto c = command(rest, status);
+    CHECK(c.start && c.setpoint == REST_SETPOINT);
+  }
+  CHECK(!command(rest, -1).start);  // not known if the compressor runs
+  rest.reason = Reason::TOO_HOT;
+  CHECK(!command(rest, 1).start);
+  Output run; run.run = true; run.setpoint = 50;
+  CHECK(command(run, 1).start && command(run, 1).setpoint == 50);
+}
+static void speed_is_limited_only_in_mild_weather() {
+  CHECK(speed_limit(5, 45, 120) == 45 && speed_limit(0, 45, 120) == 45);
+  CHECK(speed_limit(-5, 45, 120) == 82.5f);
+  CHECK(speed_limit(-10, 45, 120) == 120 && speed_limit(-25, 45, 120) == 120);
+  CHECK(speed_limit(NAN, 45, 120) == 120 && speed_limit(5, NAN, 120) == 120);  // never too cold
+  CHECK(speed_limit(5, 45, 30) == 30);  // the full limit is the highest
+  CHECK(std::isnan(speed_limit(5, 45, NAN)));  // not set: nothing to write
 }
 static void restart_carries_on() {
   Rules r; Limits l; Strategy none;
@@ -90,8 +121,8 @@ static void two_weeks_alone() {
   CHECK(starts < 14 * 24);
 }
 int main() {
-  lowest_follows_the_outdoor_temperature(); strategy_refuses_nonsense(); local_rules_start_and_stop();
-  restart_carries_on(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
+  lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); strategy_refuses_nonsense(); local_rules_start_and_stop();
+  restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");
 }

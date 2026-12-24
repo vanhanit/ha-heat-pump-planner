@@ -1,5 +1,4 @@
 #pragma once
-#include "esphome/components/number/number.h"
 #include "esphome/components/output/float_output.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/switch/switch.h"
@@ -24,9 +23,8 @@ class ChargePump : public PollingComponent {
   void set_supply(sensor::Sensor *s) { this->supply_ = s; }
   void set_return(sensor::Sensor *s) { this->return_ = s; }
   void set_outdoor(sensor::Sensor *s) { this->outdoor_ = s; }
-  void set_slowest(number::Number *n) { this->slowest_ = n; }
-  void set_max_power(number::Number *n) { this->max_power_ = n; }
-  void set_max_flow(number::Number *n) { this->max_flow_ = n; }
+  void add_point(float command, float flow, float power) { this->pump_.curve.push_back({command, flow, power}); }
+  const Pump &pump() const { return this->pump_; }
   void set_lowest_command(float v) { this->lowest_ = v; }
   void set_efficiency(float v) { this->efficiency_ = v; }
   void set_pwm(output::FloatOutput *o) { this->pwm_ = o; }
@@ -40,7 +38,6 @@ class ChargePump : public PollingComponent {
   switch_::Switch *enable_{nullptr};
   sensor::Sensor *status_{nullptr}, *command_{nullptr}, *supply_{nullptr}, *return_{nullptr}, *outdoor_{nullptr};
   sensor::Sensor *wire_{nullptr};
-  number::Number *slowest_{nullptr}, *max_power_{nullptr}, *max_flow_{nullptr};
   output::FloatOutput *pwm_{nullptr};
   output::BinaryOutput *relay_{nullptr};
   sensor::Sensor *command_sensor_{nullptr}, *optimal_sensor_{nullptr};
