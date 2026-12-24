@@ -106,6 +106,7 @@ static constexpr float SPEED_PER_DEGREE = 2.5f;
 static constexpr float SPEED_STEP = 5.0f;
 static constexpr uint32_t SPEED_WATCH_S = 20 * 60;
 static constexpr float SPEED_WARMING = 1.0f;  // °C in that time: the speed is enough
+static constexpr float SPEED_FAST = 2.0f;     // more than enough
 
 // The heat pump goes to 50 RPS when it starts. With a lower limit it does not start at all,
 // and gives no alarm (measured 2026-12-24 with 30 and 35). So a start goes before every limit.
@@ -203,15 +204,17 @@ class Rules {
   bool starting() const { return this->starting_; }
 
  protected:
-  // The house or a shower takes more than the limit gives: the tank stays in its lower half
-  // and does not get warmer. Tap water comes before COP, so allow more speed step by step,
-  // and keep it until the tank is nearly warm or the charge stops. A defrost or a
-  // compressor that stands still is not a lack of speed, so the watch starts over after it.
+  // Balance the speed with what the house takes. A tank that stays in its lower half and does
+  // not get warmer needs more: tap water comes before COP. One that warms fast needs less.
+  // One step at a time, never below the limit without steps, and none when the tank is
+  // nearly warm or the charge stops. A defrost or a compressor that stands still says
+  // nothing about the speed, so the watch starts over after it.
   void follow_(const Inputs &in, float target, const Limits &l) {
+    const float half = target - l.start_below / 2;
     if (!this->run_ || std::isnan(in.tank) || in.tank >= target - 1.0f) {
       this->steps_behind_ = 0;
       this->watching_ = false;
-    } else if (in.status != STATUS_HEATING || in.tank >= target - l.start_below / 2) {
+    } else if (in.status != STATUS_HEATING) {
       this->watching_ = false;
     } else if (!this->watching_) {
       this->watching_ = true;
@@ -219,9 +222,13 @@ class Rules {
       this->watch_s_ = in.uptime_s;
       this->watch_tank_ = in.tank;
     } else if (in.uptime_s - this->watch_s_ >= SPEED_WATCH_S) {
+      const float warmed = in.tank - this->watch_tank_;
       // The first period only lets the temperatures settle.
-      if (this->settled_ && in.tank < this->watch_tank_ + SPEED_WARMING)
+      if (this->settled_ && warmed > SPEED_FAST) {
+        this->steps_behind_ = std::max(this->steps_behind_ - 1, 0);
+      } else if (this->settled_ && warmed < SPEED_WARMING && this->watch_tank_ < half && in.tank < half) {
         this->steps_behind_++;
+      }
       this->settled_ = true;
       this->watch_s_ = in.uptime_s;
       this->watch_tank_ = in.tank;

@@ -107,6 +107,25 @@ static void a_start_and_a_defrost_get_more_speed() {
   CHECK(starting(90, STATUS_DEFROST) && starting(100, STATUS_HEATING) && !starting(105, STATUS_HEATING));
   CHECK(starting(120, 0) && starting(121, -1));  // not known: allow a start
 }
+static void a_tank_that_warms_fast_gets_less_speed() {
+  Rules r; Limits l; Strategy none;  // target 48, lower half below 46
+  auto step = [&](uint32_t minute, float tank, int status = STATUS_HEATING) {
+    r.step(at(minute * 60, tank, T0, 6, status), l, none);
+    return r.steps_behind();
+  };
+  step(0, 38); step(20, 38);
+  CHECK(step(40, 38) == 1 && step(60, 38) == 2 && step(80, 38) == 3);
+  CHECK(step(100, 39.5f) == 3);  // 1.5 °C: in balance
+  CHECK(step(120, 42) == 2 && step(140, 44.5f) == 1);
+  CHECK(step(141, 42, STATUS_DEFROST) == 1);
+  CHECK(step(142, 42) == 1 && step(162, 45) == 1);  // back after a defrost is not fast warming
+  CHECK(step(182, 46.9f) == 1 && step(202, 46.9f) == 1);  // the upper half never raises
+  CHECK(step(203, 47.5f) == 0);
+  Rules calm;
+  for (uint32_t i = 0; i < 4; i++)
+    calm.step(at(i * 1200, 36 + 3 * i, T0, 6, STATUS_HEATING), l, none);
+  CHECK(calm.steps_behind() == 0);  // never below the limit itself
+}
 static void a_heat_pump_that_does_not_start_is_not_behind() {
   Rules r; Limits l; Strategy none;
   for (uint32_t minute = 0; minute <= 120; minute++)
@@ -169,7 +188,7 @@ static void two_weeks_alone() {
 }
 int main() {
   lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); a_tank_that_stays_cold_gets_more_speed(); strategy_refuses_nonsense(); local_rules_start_and_stop();
-  a_start_and_a_defrost_get_more_speed(); a_heat_pump_that_does_not_start_is_not_behind(); an_esp_restart_is_not_a_start(); speed_steps_stop_when_the_tank_warms(); restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
+  a_start_and_a_defrost_get_more_speed(); a_tank_that_warms_fast_gets_less_speed(); a_heat_pump_that_does_not_start_is_not_behind(); an_esp_restart_is_not_a_start(); speed_steps_stop_when_the_tank_warms(); restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");
 }

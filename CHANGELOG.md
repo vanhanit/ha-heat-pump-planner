@@ -4,6 +4,7 @@
 
 - `esphome/`: the compressor limit only rises when the tank does not get warmer, and a defrost no longer counts as falling behind.
 - `esphome/`: the compressor limit is at least 50 RPS until the heat pump has heated for 5 minutes. It did not start with a limit of 30.
+- `esphome/`: the raised compressor limit goes down again step by step when the tank warms fast.
 
 ## 0.4.0
 

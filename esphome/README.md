@@ -33,7 +33,8 @@ pump alarms. Nothing on the ESP can prevent that; keep a second heat source on.
 - `id(tank_ctrl).speed_limit(mild, full)` gives a speed for register 1002: `mild` from 0 °C
   up, and 2.5 RPS more per degree below. When a charge leaves the tank in its lower half
   for 40 minutes and it warms less than 1 °C in 20 minutes, the limit rises by 5 RPS, and
-  again every 20 minutes, up to `full`. A defrost starts the count over. Call it from the YAML that writes 1002.
+  again every 20 minutes, up to `full`. When it warms more than 2 °C in 20 minutes the limit
+  goes down 5 RPS again, but not below where it began. A defrost starts the count over. Call it from the YAML that writes 1002.
   While the compressor stands still, defrosts, and for the first 5 minutes of heating after
   that, the limit is at least 50 RPS, also when `full` is lower: the heat pump does not start
   with 30 or 35, and gives no alarm.
