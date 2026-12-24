@@ -15,6 +15,7 @@
           "climate": "Heat pump",
           "power": "Power sensor",
           "indoor": "Indoor temperature",
+          "structure": "Structure temperature",
           "price": "Electricity price",
           "plug": "Socket",
           "fan": "Room fan",
@@ -27,6 +28,7 @@
           "climate": "The air-to-air heat pump (climate entity).",
           "power": "Power the heat pump draws, from its socket. Used to check that it really starts and to learn.",
           "indoor": "A sensor in the heated room, away from the heat pump's air stream.",
+          "structure": "Optional: a sensor in a slow part of the same building, such as the lower floor. It shows how much heat the structure holds, which the indoor sensor alone cannot tell.",
           "price": "A sensor with the attributes of the Nord Pool integration (raw_today, raw_tomorrow), for example Electricity Cost Tracker's price sensor, which also has a price forecast.",
           "plug": "Smart plug of the heat pump; turned off while idle to save standby power.",
           "fan": "A fan that spreads the heat; on while heating.",
@@ -44,6 +46,7 @@
           "climate": "Heat pump",
           "power": "Power sensor",
           "indoor": "Indoor temperature",
+          "structure": "Structure temperature",
           "price": "Electricity price",
           "plug": "Socket",
           "fan": "Room fan",
@@ -56,6 +59,7 @@
           "climate": "The air-to-air heat pump (climate entity).",
           "power": "Power the heat pump draws, from its socket. Used to check that it really starts and to learn.",
           "indoor": "A sensor in the heated room, away from the heat pump's air stream.",
+          "structure": "Optional: a sensor in a slow part of the same building, such as the lower floor. It shows how much heat the structure holds, which the indoor sensor alone cannot tell.",
           "price": "A sensor with the attributes of the Nord Pool integration (raw_today, raw_tomorrow), for example Electricity Cost Tracker's price sensor, which also has a price forecast.",
           "plug": "Smart plug of the heat pump; turned off while idle to save standby power.",
           "fan": "A fan that spreads the heat; on while heating.",
@@ -182,6 +186,9 @@
       },
       "planned_cost": {
         "name": "Planned cost 24 h"
+      },
+      "savings": {
+        "name": "Saved against thermostat"
       },
       "structure_temperature": {
         "name": "Structure temperature"

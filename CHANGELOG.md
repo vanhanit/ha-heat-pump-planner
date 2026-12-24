@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- The setpoint follows what the plan aims at in the present hour, rounded to the nearest degree. It used the highest temperature of the whole run, rounded up, so the heat pump ran at full power, overshot the upper limit and stopped and started. While the room overshoots, the setpoint is lowered step by step; when the heat pump holds back although the room is too cold, it is raised by at most 2 °C. The setpoint is now also adjusted during the minimum run time.
+- New optional sensor *Structure temperature*: a sensor in a slow part of the building. The heat model is fitted to it as well, and the estimate of the structure follows it slowly. Readings during and an hour after an open door are left out of the estimate.
+- The model fit also learns how much more efficient the heat pump is at low output, and its lowest steady power. It starts from the default model as well as the present one, and refuses a model whose values end at their limits. Such a model stored earlier is dropped.
+- Predicted prices are no longer damped, for a house as well: over Nov–Dec 2026 they were better as they are.
+- New sensor *Saved against thermostat*: what a plain thermostat at the target would have cost in the model, minus the measured cost, with stored heat counted.
+
 ## 0.2.0
 
 - New kind of heat pump: *a house, through a water tank*. It plans the room thermostats and the tank temperature from prices, weather and a learned heat model, and can control each separately. Both start off (observing).

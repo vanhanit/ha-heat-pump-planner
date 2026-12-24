@@ -15,6 +15,7 @@
           "climate": "Värmepump",
           "power": "Effektsensor",
           "indoor": "Innetemperatur",
+          "structure": "Stommens temperatur",
           "price": "Elpris",
           "plug": "Uttag",
           "fan": "Rumsfläkt",
@@ -27,6 +28,7 @@
           "climate": "Luft-luftvärmepumpen (climate-entitet).",
           "power": "Värmepumpens effekt från uttaget. Används för att se att den verkligen startar och för inlärningen.",
           "indoor": "En sensor i det uppvärmda rummet, inte i värmepumpens luftström.",
+          "structure": "Valfri: en sensor i en trög del av samma byggnad, t.ex. nedervåningen. Den visar hur mycket värme stommen håller, vilket innesensorn ensam inte kan visa.",
           "price": "En sensor med Nord Pool-integrationens attribut (raw_today, raw_tomorrow), t.ex. Electricity Cost Trackers prissensor som också har prisprognos.",
           "plug": "Värmepumpens smarta uttag; bryts i viloläge för att spara standbyström.",
           "fan": "Fläkt som sprider värmen; på medan det värms.",
@@ -44,6 +46,7 @@
           "climate": "Värmepump",
           "power": "Effektsensor",
           "indoor": "Innetemperatur",
+          "structure": "Stommens temperatur",
           "price": "Elpris",
           "plug": "Uttag",
           "fan": "Rumsfläkt",
@@ -56,6 +59,7 @@
           "climate": "Luft-luftvärmepumpen (climate-entitet).",
           "power": "Värmepumpens effekt från uttaget. Används för att se att den verkligen startar och för inlärningen.",
           "indoor": "En sensor i det uppvärmda rummet, inte i värmepumpens luftström.",
+          "structure": "Valfri: en sensor i en trög del av samma byggnad, t.ex. nedervåningen. Den visar hur mycket värme stommen håller, vilket innesensorn ensam inte kan visa.",
           "price": "En sensor med Nord Pool-integrationens attribut (raw_today, raw_tomorrow), t.ex. Electricity Cost Trackers prissensor som också har prisprognos.",
           "plug": "Värmepumpens smarta uttag; bryts i viloläge för att spara standbyström.",
           "fan": "Fläkt som sprider värmen; på medan det värms.",
@@ -182,6 +186,9 @@
       },
       "planned_cost": {
         "name": "Planerad kostnad 24 h"
+      },
+      "savings": {
+        "name": "Sparat mot termostat"
       },
       "structure_temperature": {
         "name": "Stommens temperatur"

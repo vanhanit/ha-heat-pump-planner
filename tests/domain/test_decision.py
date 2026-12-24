@@ -114,20 +114,43 @@ def test_humidity_reason() -> None:
     assert decision.values["limit"] == 12.0
 
 
-def test_setpoint() -> None:
-    assert setpoint_base(17.2, 1.0, 16, 30, 1.0) == 19
+def test_setpoint_base_is_rounded_to_the_nearest_step() -> None:
+    assert setpoint_base(17.2, 1.0, 16, 30, 1.0) == 18
+    assert setpoint_base(17.5, 1.0, 16, 30, 1.0) == 19
     assert setpoint_base(10, 1.0, 16, 30, 1.0) == 16
-    assert setpoint_base(17.0, 1.0, 16, 30, 0.5) == 18.5
+    assert setpoint_base(17.2, 1.0, 16, 30, 0.5) == 18
     assert setpoint_base(40, 1.0, 16, 30, 0) == 30
-    common = {"base": 19.0, "lowest": 16.0, "aim": 17.0, "running": True}
-    assert next_setpoint(current=19, indoor=18, since_change_s=2000, **common) == 18
-    assert next_setpoint(current=19, indoor=18, since_change_s=60, **common) == 19
-    assert next_setpoint(current=17, indoor=15, since_change_s=60, **common) == 19
-    assert next_setpoint(current=17, indoor=16.4, since_change_s=2000, **common) == 18
-    assert next_setpoint(current=17, indoor=17, since_change_s=2000, **common) == 17
-    assert next_setpoint(current=19, indoor=17, since_change_s=2000, **common) == 19
-    off = {**common, "running": False}
-    assert next_setpoint(current=17, indoor=17, since_change_s=0, **off) == 19
+
+
+def test_setpoint_is_trimmed_towards_the_aim() -> None:
+    def trim(current: float, indoor: float, since: float = 2000, **kw: object) -> float:
+        values: dict[str, object] = {
+            "base": 18.0,
+            "previous_base": 18.0,
+            "running": True,
+            "aim": 17.0,
+            "lowest": 16.0,
+            "highest": 30.0,
+            **kw,
+        }
+        return next_setpoint(
+            current=current, indoor=indoor, since_change_s=since, **values
+        )
+
+    assert trim(18, 17.8) == 17  # too warm: one step down
+    assert trim(18, 17.8, since=60) == 18  # not again at once
+    assert trim(16, 17.8) == 16  # never under the lowest
+    assert trim(17, 16.3) == 18  # too cold: back up
+    assert trim(18, 17.2) == 18
+    # Too cold at full power: a higher setpoint would not help.
+    assert trim(18, 16.0) == 18
+    # Too cold while the heat pump holds back: its own sensor reads too warm.
+    assert trim(18, 16.0, throttled=True) == 19
+    assert trim(20, 16.0, throttled=True) == 20  # at most 2 over the base
+    assert trim(18, 16.0, throttled=True, highest=18.0) == 18
+    # A new aim, or a stopped heat pump, starts from the base.
+    assert trim(16, 17.8, since=60, previous_base=20.0) == 18
+    assert trim(16, 17.8, since=60, running=False) == 18
 
 
 def test_texts() -> None:

@@ -1,12 +1,19 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
 
-from custom_components.heat_pump_planner.domain.cop import CopCurve, part_load_factor
+from custom_components.heat_pump_planner.domain.cop import (
+    CopCurve,
+    heat_share,
+    part_load_factor,
+)
 from custom_components.heat_pump_planner.domain.fit import (
     Row,
+    at_bound,
     fit_params,
+    lowest_power,
     make_segments,
     nelder_mead,
     simulation_errors,
@@ -43,6 +50,15 @@ def test_part_load_factor() -> None:
     assert part_load_factor(0.0, 0.25) == pytest.approx(1.25)
     assert part_load_factor(2.0, 0.25) == pytest.approx(1.0)
     assert list(part_load_factor(np.array([0.5, 1]), 0.2)) == pytest.approx([1.1, 1])
+
+
+def test_heat_share_is_the_inverse_of_the_planners_electricity() -> None:
+    for share in (0.1, 0.4, 0.8, 1.0):
+        power = share / float(part_load_factor(share, 0.5))
+        assert float(heat_share(power, 0.5)) == pytest.approx(share)
+    assert float(heat_share(0.0, 0.5)) == 0
+    assert float(heat_share(1.1, 0.5)) == pytest.approx(1.1)
+    assert float(heat_share(0.3, 0.0)) == pytest.approx(0.3)
 
 
 def test_params_must_be_positive() -> None:
@@ -112,7 +128,12 @@ def test_nelder_mead_finds_a_minimum() -> None:
     assert best == pytest.approx([1, -2], abs=1e-3)
 
 
-def _history(params: ThermalParams, hours: int, step: timedelta) -> list[Row]:
+MAX_KW = 1.8
+
+
+def _history(
+    params: ThermalParams, hours: int, step: timedelta, *, bonus: float = 0.0
+) -> list[Row]:
     """Measured history of a building with ``params``, heated in bursts."""
     cop = CopCurve()
     start = datetime(2026, 12, 1, tzinfo=UTC)
@@ -122,39 +143,99 @@ def _history(params: ThermalParams, hours: int, step: timedelta) -> list[Row]:
     for i in range(n):
         moment = start + i * step
         outdoor = -5 + 5 * np.sin(i * step.total_seconds() / 3600 / 24 * 2 * np.pi)
-        power = 1.5 if (i * step) % timedelta(hours=8) < timedelta(hours=3) else 0.0
-        rows.append(Row(moment, round(float(air), 2), float(outdoor), power))
-        heat = power * cop(float(outdoor))
+        into = (i * step) % timedelta(hours=14)
+        power = 0.0
+        if into < timedelta(hours=3):
+            power = 1.5
+        elif timedelta(hours=6) <= into < timedelta(hours=10):
+            power = 0.25
+        rows.append(
+            Row(
+                moment,
+                round(float(air), 2),
+                float(outdoor),
+                power,
+                round(float(mass), 2),
+            )
+        )
+        heat = float(heat_share(power / MAX_KW, bonus)) * MAX_KW * cop(float(outdoor))
         air, mass = advance(params, air, mass, outdoor, heat, step / timedelta(hours=1))
     return rows
 
 
-def test_fit_learns_the_model_back_from_its_history() -> None:
-    step = timedelta(minutes=15)
-    rows = _history(PARAMS, 96, step)
-    segments = make_segments(rows, step, CopCurve())
+STEP = timedelta(minutes=15)
+
+
+def test_fit_learns_the_model_and_the_low_output_from_history() -> None:
+    segments = make_segments(_history(PARAMS, 96, STEP, bonus=0.7), STEP, CopCurve())
     assert len(segments) == 1
-    result = fit_params(segments, DEFAULT_PARAMS, 0.25, max_iterations=800)
-    assert result.accepted
-    assert result.rmse < 0.05
-    assert result.params.loss == pytest.approx(PARAMS.loss, rel=0.1)
-    assert result.params.air_capacity + result.params.mass_capacity == pytest.approx(
-        9.0, rel=0.15
+    result = fit_params(
+        segments, DEFAULT_PARAMS, 0.25, start_bonus=0.5, max_power_kw=MAX_KW
     )
+    assert result.accepted
+    assert result.rmse < 0.1
+    assert result.params.loss == pytest.approx(PARAMS.loss, rel=0.1)
+    assert result.params.mass_capacity == pytest.approx(8.0, rel=0.2)
+    assert 0.5 < result.part_load_bonus < 0.75  # held near its usual 0.5
     assert simulation_errors(result.params, segments, 0.25).size > 0
+    assert lowest_power(segments, STEP) == pytest.approx(0.25)
+
+
+def test_fit_recovers_from_a_model_gone_astray() -> None:
+    """Seen in use: the structure ended at its limit and stayed there."""
+    segments = make_segments(_history(PARAMS, 96, STEP, bonus=0.5), STEP, CopCurve())
+    astray = ThermalParams(5.05, 200.0, 0.116, 0.252)
+    result = fit_params(segments, astray, 0.25, start_bonus=0.5, max_power_kw=MAX_KW)
+    assert result.accepted
+    assert result.params.mass_capacity == pytest.approx(8.0, rel=0.2)
+
+
+def test_a_model_at_its_limit_is_refused() -> None:
+    assert at_bound(ThermalParams(5.05, 200.0, 0.116, 0.252))
+    assert not at_bound(DEFAULT_PARAMS)
+
+
+def test_a_draught_at_the_structure_sensor_does_little_harm() -> None:
+    rows = _history(PARAMS, 96, STEP, bonus=0.5)
+    rows = [
+        replace(r, structure=(r.structure or 0) - 15) if i % 48 < 2 else r
+        for i, r in enumerate(rows)
+    ]
+    segments = make_segments(rows, STEP, CopCurve())
+    result = fit_params(
+        segments, DEFAULT_PARAMS, 0.25, start_bonus=0.5, max_power_kw=MAX_KW
+    )
+    assert result.accepted
+    assert result.params.mass_capacity == pytest.approx(8.0, rel=0.25)
+
+
+def test_fit_works_without_a_structure_sensor() -> None:
+    rows = [replace(r, structure=None) for r in _history(PARAMS, 96, STEP, bonus=0.5)]
+    segments = make_segments(rows, STEP, CopCurve())
+    result = fit_params(
+        segments, DEFAULT_PARAMS, 0.25, start_bonus=0.5, max_power_kw=MAX_KW
+    )
+    assert result.accepted
+    assert result.rmse < 0.1
+
+
+def test_lowest_power_needs_steady_running() -> None:
+    rows = [
+        replace(r, power_kw=1.5 * (i % 2))
+        for i, r in enumerate(_history(PARAMS, 24, STEP))
+    ]
+    assert lowest_power(make_segments(rows, STEP, CopCurve()), STEP) is None
 
 
 def test_segments_split_at_gaps_and_stuck_sensors() -> None:
-    step = timedelta(minutes=15)
-    rows = _history(PARAMS, 60, step)
+    rows = _history(PARAMS, 60, STEP)
     # A 1-hour gap after 20 h and a sensor stuck for 3 h after 40 h.
     rows = rows[:80] + rows[84:]
     stuck = rows[156].indoor
     rows = [
-        Row(r.start, stuck, r.outdoor, r.power_kw) if 156 <= i < 168 else r
-        for i, r in enumerate(rows)
+        replace(r, indoor=stuck) if 156 <= i < 168 else r for i, r in enumerate(rows)
     ]
-    segments = make_segments(rows, step, CopCurve())
+    segments = make_segments(rows, STEP, CopCurve())
     assert [len(s.indoor) for s in segments] == [80, 76, 68]
     assert fit_params([], DEFAULT_PARAMS, 0.25).accepted is False
 
@@ -183,4 +264,4 @@ def test_heat_in_bursts_is_spread_and_tap_water_left_out() -> None:
         rows, step, CopCurve(), smooth=timedelta(hours=2), other_heat_kw=0.2
     )
     mean = CopCurve()(0.0)  # half of the time 2 kW
-    assert segment.heat_kw[20:] == pytest.approx(mean - 0.2)
+    assert segment.heat_kw()[20:] == pytest.approx(mean - 0.2)

@@ -44,14 +44,17 @@ async def async_history_rows(
     power: str,
     start: datetime,
     end: datetime,
+    structure: str | None = None,
 ) -> list[Row]:
-    """5-minute means of indoor, outdoor and heat-pump power.
+    """5-minute means of the temperatures and the heat-pump power.
 
     Indoor is the mean of the ``indoor`` sensors. Those without any history
     in the period are left out; the others must all have a value, or the mean
     would jump when one drops out.
     """
     ids = {*indoor, outdoor, power}
+    if structure:
+        ids.add(structure)
     stats: dict[str, list[Any]] = await get_instance(hass).async_add_executor_job(
         statistics_during_period,
         hass,
@@ -69,5 +72,9 @@ async def async_history_rows(
     indoor_m = {t: sum(m[t] for m in rooms) / len(rooms) for t in common}
     outdoor_m = _means(stats.get(outdoor, []))
     power_m = _means(stats.get(power, []), scale)
+    structure_m = _means(stats.get(structure, [])) if structure else {}
     moments = sorted(set(indoor_m) | set(outdoor_m) | set(power_m))
-    return [Row(m, indoor_m.get(m), outdoor_m.get(m), power_m.get(m)) for m in moments]
+    return [
+        Row(m, indoor_m.get(m), outdoor_m.get(m), power_m.get(m), structure_m.get(m))
+        for m in moments
+    ]

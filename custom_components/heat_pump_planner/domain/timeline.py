@@ -2,10 +2,11 @@
 
 Prices come from any sensor with the attributes of the custom Nord Pool
 integration (``raw_today``, ``raw_tomorrow``) and, when it has one, a
-``forecast`` list in the same form (Electricity Cost Tracker). Predictions
-exaggerate peaks and dips, so predicted prices are pulled a quarter of the
-way towards their mean. Outdoor temperatures come from the measured value
-for the first hour, then the hourly and finally the daily weather forecast.
+``forecast`` list in the same form (Electricity Cost Tracker). Predicted
+prices are used as they are: over Nov-Dec 2026 neither damping them nor
+correcting them by their own past errors made them better. Outdoor
+temperatures come from the measured value for the first hour, then the
+hourly and finally the daily weather forecast.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ import math
 from typing import Any, Final
 
 HOUR: Final = timedelta(hours=1)
-FORECAST_SHRINK: Final = 0.75
 MAX_HOURS: Final = 168
 NEAREST_HOURLY: Final = 5  # hours back to look for an hourly forecast
 
@@ -87,21 +87,7 @@ def read_prices(attributes: Mapping[str, Any]) -> list[PriceSlot]:
             if predicted and start in slots:
                 continue  # a prediction never replaces a published price
             slots[start] = PriceSlot(start, end, float(value) * scale, predicted)
-    ordered = [slots[key] for key in sorted(slots)]
-    return _shrink_forecast(ordered)
-
-
-def _shrink_forecast(slots: list[PriceSlot]) -> list[PriceSlot]:
-    predicted = [s.price for s in slots if s.forecast]
-    if not predicted:
-        return slots
-    mean = sum(predicted) / len(predicted)
-    return [
-        PriceSlot(s.start, s.end, mean + FORECAST_SHRINK * (s.price - mean), True)
-        if s.forecast
-        else s
-        for s in slots
-    ]
+    return [slots[key] for key in sorted(slots)]
 
 
 class OutdoorForecast:

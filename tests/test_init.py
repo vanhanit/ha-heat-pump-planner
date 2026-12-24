@@ -19,7 +19,12 @@ from custom_components.heat_pump_planner.diagnostics import (
 )
 from custom_components.heat_pump_planner.domain.cop import CopCurve
 from custom_components.heat_pump_planner.domain.fit import Row
-from custom_components.heat_pump_planner.domain.thermal import ThermalParams, advance
+from custom_components.heat_pump_planner.domain.thermal import (
+    DEFAULT_PARAMS,
+    ThermalParams,
+    advance,
+)
+from custom_components.heat_pump_planner.memory import Memory
 
 from .conftest import NOW, entity_id, set_house, setup_entry
 
@@ -253,3 +258,97 @@ async def test_no_commands_while_the_heat_pump_is_unknown(
     calls = mock_services(hass)
     await turn_on_control(hass, entry)
     assert not any(calls.values())
+
+
+async def test_setpoint_follows_the_plans_aim(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """The heat pump's own sensor shows 1 more than the room: aim + 1, not 21."""
+    set_house(hass, indoor=15.0, climate="heat", power=900.0)
+    await setup_entry(hass, entry)
+    coordinator = entry.runtime_data
+    await coordinator.async_set_setting("target", 16.0)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    plan = coordinator.data.plan
+    assert plan is not None
+    assert plan.mode_now is not None
+    # Hold aims at 16; floor at 15, the coolest the heat pump can hold.
+    expected = {"HOLD": 17, "FLOOR": 16}[plan.mode_now.name]
+    target = coordinator.data.band.target
+    assert target == 16
+    assert coordinator.data.setpoint == expected
+
+
+async def test_structure_estimate_follows_its_sensor_but_not_a_draught(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: Any
+) -> None:
+    set_house(hass, indoor=15.0)
+    hass.states.async_set("binary_sensor.door", "off")
+    hass.states.async_set("sensor.lower_floor", "10")
+    added = MockConfigEntry(
+        domain=entry.domain,
+        title=entry.title,
+        data={
+            **entry.data,
+            "structure": "sensor.lower_floor",
+            "door": "binary_sensor.door",
+        },
+    )
+    await setup_entry(hass, added)
+    memory = added.runtime_data.store.memory
+
+    async def pass_time(minutes: int) -> float:
+        for _ in range(minutes // 10):
+            freezer.tick(timedelta(minutes=10))
+            await added.runtime_data.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert memory.mass is not None
+        return memory.mass
+
+    first = memory.mass
+    assert first is not None
+    followed = await pass_time(60)
+    assert followed < first - 0.5
+    hass.states.async_set("binary_sensor.door", "on")
+    hass.states.async_set("sensor.lower_floor", "-10")
+    assert await pass_time(20) > followed - 0.5
+
+
+async def test_savings_are_counted_only_in_control(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: Any
+) -> None:
+    set_house(hass, indoor=16.0, climate="heat", power=300.0)
+    await setup_entry(hass, entry)
+    savings = entity_id(hass, entry, "sensor", "savings")
+    assert hass.states.get(savings).state == "unknown"  # observing
+    mock_services(hass)
+    await turn_on_control(hass, entry)
+    for _ in range(3):
+        freezer.tick(timedelta(minutes=10))
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(savings)
+    assert float(state.state) is not None
+    baseline = entry.runtime_data.store.memory.baseline
+    assert baseline.actual_kwh == pytest.approx(0.15, rel=0.05)
+    assert baseline.actual_cost == pytest.approx(0.15 * 0.05, rel=0.05)
+    # Kept across a restart.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    again = entry.runtime_data.store.memory.baseline
+    assert again.actual_kwh >= baseline.actual_kwh
+    assert again.since == baseline.since
+
+
+def test_memory_drops_a_model_at_its_limit() -> None:
+    stored = Memory(params=ThermalParams(5.05, 200.0, 0.1158, 0.252)).to_dict()
+    assert Memory.from_dict(stored).params == DEFAULT_PARAMS
+    good = ThermalParams(2.3, 7.4, 0.093, 0.71)
+    memory = Memory(params=good, part_load_bonus=0.8, lowest_power_kw=0.21)
+    again = Memory.from_dict(memory.to_dict())
+    assert (again.params, again.part_load_bonus, again.lowest_power_kw) == (
+        good,
+        0.8,
+        0.21,
+    )
+    assert Memory.from_dict({"baseline": {"unknown": 1}}).baseline.saved is None

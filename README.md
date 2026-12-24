@@ -44,13 +44,21 @@ and the coupling between air and structure.
 Every night at 03:17 (and two minutes after setup the first time) it fits
 these numbers to the last 10 days of 5-minute recorder statistics of indoor
 and outdoor temperature and the heat pump's power. A fit is used only when it
-predicts the measured indoor temperature well (within 1.2 °C RMS) and better
-than the old one. The *Heat loss* sensor shows the model and how well it fits.
+predicts the measured indoor temperature well (within 1.2 °C RMS), follows
+the history better than the old one, and has no value at its limit. The
+*Heat loss* sensor shows the model and how well it fits.
+
+The indoor sensor alone says little about how much heat the structure holds.
+Pick a sensor in a slow part of the same building (the lower floor, for
+example) as *Structure temperature* if you have one: the model is then fitted
+to both. Only its temperature is used, and a draught from an open door counts
+little.
 
 The heat pump's efficiency (COP) follows a curve over the outdoor
 temperature, by default that of a Panasonic HZ9RKE; scale it with the *COP
-factor* option for other models. Running at low output is a bit more
-efficient, and every start costs energy: both are part of the plan.
+factor* option for other models. Running at low output is more efficient (how
+much is learned with the model), and every start costs energy: both are part
+of the plan.
 
 ### Prices and the price forecast
 
@@ -59,8 +67,7 @@ Any sensor with the attributes of the Nord Pool custom integration works
 sensor of [Electricity Cost Tracker](https://github.com/vanhanit/ha-electricity-cost)
 the sensor also carries a `forecast` list for Finland, so the plan reaches
 days past the published prices. Predicted prices never replace published
-ones, and their peaks and dips are damped by a quarter since predictions
-tend to overshoot.
+ones.
 
 ## Installation
 
@@ -75,6 +82,7 @@ tend to overshoot.
    | Power sensor | yes | Power the heat pump draws (W or kW), e.g. from its smart plug. |
    | Indoor temperature | yes | A sensor in the room, out of the heat pump's air stream. |
    | Electricity price | yes | A Nord Pool style price sensor. |
+   | Structure temperature | no | A sensor in a slow part of the building; makes the heat model much surer. |
    | Socket | no | Smart plug; turned off when idle to save standby power. |
    | Room fan | no | Turned on while heating. |
    | Indoor humidity | no | For the humidity guard. |
@@ -109,6 +117,7 @@ Names are translated (Swedish in brackets).
 | Decision (Beslut) | What it does (or would do) and why. |
 | Plan (Plan) | The plan in words; the attributes hold every hour for charts. |
 | Heat by plan (Värm enligt plan) | Whether the plan heats this hour. |
+| Saved against thermostat (Sparat mot termostat) | What a plain thermostat at the target would have cost (simulated with the learned model) minus the measured cost, since control was turned on. Heat left in the building counts. |
 | Planned cost 24 h, Structure temperature, Outdoor temperature, Humidity protection temperature, COP, Heat price now, Heat loss, Sun heating | What the planner sees. |
 
 ### Charting the plan
@@ -123,7 +132,7 @@ ready for ApexCharts card `data_generator`s.
 |---|---|---|
 | Notify service | – | e.g. `notify.mobile_app_phone` |
 | Highest power | 1.8 kW | Electricity at full output. |
-| Lowest output | 30 % | The inverter cannot run below this share of full heat. |
+| Lowest output | 30 % | The inverter cannot run below this share of full heat. A lower value learned from the power meter is used instead. |
 | Start loss | 20 % | Energy lost per start, as a share of an hour at full power. |
 | Minimum run time / pause | 120 / 30 min | |
 | Lowest setpoint | 16 °C | The heat pump's lowest setpoint in heat mode. |

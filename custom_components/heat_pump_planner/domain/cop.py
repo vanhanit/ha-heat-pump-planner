@@ -50,6 +50,18 @@ class CopCurve:
         return np.asarray(result, dtype=float)
 
 
+def heat_share(power_share: ArrayLike, bonus: float) -> NDArray[np.float64]:
+    """Share of the maximum heat given at ``power_share`` of the highest power.
+
+    The inverse of the planner's electricity use: with a better COP at low
+    output, a small share of the power gives a larger share of the heat.
+    """
+    share = np.clip(np.asarray(power_share, dtype=float), 0.0, None)
+    # Above the nominal highest power the heat simply follows the power.
+    result = np.where(share < 1.0, share * (1.0 + bonus) / (1.0 + share * bonus), share)
+    return np.asarray(result, dtype=float)
+
+
 def part_load_factor(fraction: ArrayLike, bonus: float) -> NDArray[np.float64] | float:
     """How much better the COP is at ``fraction`` (0–1) of the maximum heat."""
     share = np.clip(np.asarray(fraction, dtype=float), 0.0, 1.0)

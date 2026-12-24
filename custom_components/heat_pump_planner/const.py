@@ -14,6 +14,7 @@ CONF_PLUG: Final = "plug"
 CONF_POWER: Final = "power"
 CONF_FAN: Final = "fan"
 CONF_INDOOR: Final = "indoor"
+CONF_STRUCTURE: Final = "structure"
 CONF_INDOOR_HUMIDITY: Final = "indoor_humidity"
 CONF_OUTDOOR: Final = "outdoor"
 CONF_WEATHER: Final = "weather"
@@ -25,6 +26,7 @@ ENTITY_KEYS: Final = (
     CONF_POWER,
     CONF_FAN,
     CONF_INDOOR,
+    CONF_STRUCTURE,
     CONF_INDOOR_HUMIDITY,
     CONF_OUTDOOR,
     CONF_WEATHER,
@@ -99,6 +101,9 @@ UPDATE_INTERVAL: Final = timedelta(minutes=1)
 PLAN_INTERVAL: Final = timedelta(minutes=15)
 WEATHER_INTERVAL: Final = timedelta(minutes=30)
 FIT_DAYS: Final = 10
+STRUCTURE_FOLLOW_H: Final = 3.0  # how slowly the estimate follows the sensor
+STRUCTURE_DOOR_WAIT: Final = timedelta(hours=1)  # after the door was open
+THROTTLED_SHARE: Final = 0.4  # of the highest power: the heat pump holds back
 DOOR_OPEN_LONG: Final = timedelta(minutes=5)
 SUN_HOLD: Final = timedelta(minutes=30)
 COMFORT_TIMEOUT: Final = timedelta(hours=12)

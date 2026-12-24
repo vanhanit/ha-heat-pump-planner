@@ -70,11 +70,25 @@ def _model_attrs(c: BaseCoordinator[Any], d: object) -> dict[str, Any]:
         "air_capacity_kwh_per_c": round(p.air_capacity, 3),
         "structure_capacity_kwh_per_c": round(p.mass_capacity, 3),
         "coupling_w_per_c": round(p.coupling * 1000, 1),
+        "low_output_bonus": round(memory.part_load_bonus, 2),
+        "lowest_power_kw": memory.lowest_power_kw,
         "fit_error_c": memory.fit.rmse,
         "fit_hours": memory.fit.hours,
         "fit_accepted": memory.fit.accepted,
         "fitted_at": memory.fit.at.isoformat() if memory.fit.at else None,
         "fit_message": memory.fit.message,
+    }
+
+
+def _savings_attrs(c: PlannerCoordinator, d: Snapshot) -> dict[str, Any]:
+    b = c.store.memory.baseline
+    return {
+        "since": b.since.isoformat() if b.since else None,
+        "thermostat_cost": round(b.cost, 2),
+        "actual_cost": round(b.actual_cost, 2),
+        "thermostat_kwh": round(b.kwh, 1),
+        "actual_kwh": round(b.actual_kwh, 1),
+        "stored_heat_kwh": round(b.stored_kwh, 1),
     }
 
 
@@ -117,6 +131,15 @@ SENSORS: tuple[PlannerSensorDescription, ...] = (
         native_unit_of_measurement="EUR",
         suggested_display_precision=2,
         value=lambda c, d: None if d.plan is None else round(d.plan.cost_within(24), 3),
+    ),
+    PlannerSensorDescription(
+        key="savings",
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        native_unit_of_measurement="EUR",
+        suggested_display_precision=2,
+        value=lambda c, d: None if d.saved is None else round(d.saved, 3),
+        attrs=_savings_attrs,
     ),
     PlannerSensorDescription(
         key="structure_temperature",

@@ -4,6 +4,12 @@ The model is simulated over the history with the measured outdoor
 temperature and heat-pump power, and its four values are adjusted until
 the simulated indoor temperature follows the measured one as closely as
 possible (Nelder–Mead on the logarithms, so the values stay positive).
+
+The air alone says little about how much heat the structure holds: very
+different capacities follow it almost equally well. A second sensor in a
+slow part of the building settles it, so its readings are followed too.
+How much better the heat pump is at low output is learned as well, held
+near its usual value unless the history clearly says otherwise.
 """
 
 from __future__ import annotations
@@ -17,8 +23,8 @@ from typing import Final
 import numpy as np
 from numpy.typing import NDArray
 
-from .cop import CopCurve
-from .thermal import ThermalParams, advance
+from .cop import CopCurve, heat_share
+from .thermal import DEFAULT_PARAMS, ThermalParams, advance
 
 RUNNING_KW: Final = 0.015  # above this the heat pump is heating
 STALE_SPAN: Final = timedelta(hours=2)  # a sensor stuck this long is offline
@@ -32,6 +38,12 @@ BOUNDS: Final = {
     "coupling": (0.01, 20.0),
 }
 FIELDS: Final = tuple(BOUNDS)
+DEFAULT_BONUS: Final = 0.5
+BONUS_BOUNDS: Final = (0.05, 1.0)
+BONUS_PRIOR: Final = 0.1  # °C² per squared step away from the default
+STRUCTURE_CLIP: Final = 2.0  # °C; a draught from a door counts no more than this
+STEADY: Final = 0.1  # power within 10 % between intervals is steady running
+STEADY_MIN: Final = timedelta(hours=1)  # needed to learn the lowest output
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +54,7 @@ class Row:
     indoor: float | None
     outdoor: float | None
     power_kw: float | None
+    structure: float | None = None  # a slow part of the building, optional
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +63,22 @@ class Segment:
 
     indoor: NDArray[np.float64]
     outdoor: NDArray[np.float64]
-    heat_kw: NDArray[np.float64]
+    power_kw: NDArray[np.float64]
+    cop: NDArray[np.float64]  # at full output
+    structure: NDArray[np.float64]  # NaN where not measured
+    smooth_steps: int = 0  # spread the heat over this many intervals
+    other_heat_kw: float = 0.0  # heat that does not reach the rooms
+
+    def heat_kw(
+        self, bonus: float = 0.0, max_power_kw: float = 1.8
+    ) -> NDArray[np.float64]:
+        """Heat delivered in each interval."""
+        share = heat_share(self.power_kw / max_power_kw, bonus)
+        heat = share * max_power_kw * self.cop
+        heat = np.where(self.power_kw > RUNNING_KW, heat, 0.0)
+        if self.smooth_steps:
+            heat = _moving_mean(heat, self.smooth_steps)
+        return np.asarray(np.maximum(heat - self.other_heat_kw, 0.0), dtype=float)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +89,7 @@ class FitResult:
     rmse: float
     hours: float
     accepted: bool
+    part_load_bonus: float = 0.0
 
 
 def make_segments(
@@ -86,13 +115,15 @@ def make_segments(
         if len(current) * step >= MIN_SEGMENT:
             outdoor = np.array([r.outdoor for r in current], dtype=float)
             power = np.array([r.power_kw for r in current], dtype=float)
-            heat = np.where(power > RUNNING_KW, power * cop.many(outdoor), 0.0)
-            if smooth:
-                heat = _moving_mean(heat, max(1, round(smooth / step)))
-            heat = np.maximum(heat - other_heat_kw, 0.0)
             segments.append(
                 Segment(
-                    np.array([r.indoor for r in current], dtype=float), outdoor, heat
+                    np.array([r.indoor for r in current], dtype=float),
+                    outdoor,
+                    power,
+                    cop.many(outdoor),
+                    np.array([r.structure for r in current], dtype=float),
+                    max(1, round(smooth / step)) if smooth else 0,
+                    other_heat_kw,
                 )
             )
         current.clear()
@@ -145,31 +176,99 @@ def _drop_stale(
     return result
 
 
+def lowest_power(segments: Sequence[Segment], step: timedelta) -> float | None:
+    """Return the power (kW) of steady running at the lowest output.
+
+    ``None`` when the history has too little steady running to tell.
+    """
+    steady: list[float] = []
+    for seg in segments:
+        p = seg.power_kw
+        for i in range(1, len(p) - 1):
+            if p[i] > RUNNING_KW * 2 and all(
+                abs(p[n] - p[i]) <= STEADY * p[i] for n in (i - 1, i + 1)
+            ):
+                steady.append(float(p[i]))
+    if len(steady) * step < STEADY_MIN:
+        return None
+    return float(np.percentile(steady, 10))
+
+
+def at_bound(params: ThermalParams) -> bool:
+    """Whether a value ended at its limit: the history could not settle it."""
+    for name, (low, high) in BOUNDS.items():
+        value = getattr(params, name)
+        if value <= low * 1.02 or value >= high * 0.98:
+            return True
+    return False
+
+
+def _warm_up_steps(step_hours: float) -> int:
+    return math.ceil(WARM_UP.total_seconds() / 3600 / step_hours)
+
+
+def _simulate(
+    params: ThermalParams, seg: Segment, heat: NDArray[np.float64], step_hours: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Air and structure temperatures over a segment."""
+    air = float(seg.indoor[0])
+    # The median of the warm-up: the first reading may be a draught.
+    early = seg.structure[: _warm_up_steps(step_hours)]
+    early = early[~np.isnan(early)]
+    mass = float(np.median(early)) if early.size else air
+    airs, masses = [air], [mass]
+    for i in range(len(seg.indoor) - 1):
+        new_air, new_mass = advance(
+            params, air, mass, float(seg.outdoor[i]), float(heat[i]), step_hours
+        )
+        air, mass = float(new_air), float(new_mass)
+        airs.append(air)
+        masses.append(mass)
+    return np.asarray(airs), np.asarray(masses)
+
+
+def _errors(
+    params: ThermalParams,
+    segments: Sequence[Segment],
+    step_hours: float,
+    bonus: float,
+    max_power_kw: float,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Errors of the air and of the structure, after the warm-up."""
+    skip = _warm_up_steps(step_hours)
+    air_errors, mass_errors = [np.empty(0)], [np.empty(0)]
+    for seg in segments:
+        airs, masses = _simulate(
+            params, seg, seg.heat_kw(bonus, max_power_kw), step_hours
+        )
+        air_errors.append((airs - seg.indoor)[skip:])
+        slow = (masses - seg.structure)[skip:]
+        mass_errors.append(slow[~np.isnan(slow)])
+    return np.concatenate(air_errors), np.concatenate(mass_errors)
+
+
 def simulation_errors(
-    params: ThermalParams, segments: Sequence[Segment], step_hours: float
+    params: ThermalParams,
+    segments: Sequence[Segment],
+    step_hours: float,
+    bonus: float = 0.0,
+    max_power_kw: float = 1.8,
 ) -> NDArray[np.float64]:
     """Return simulated minus measured indoor temperature, after the warm-up."""
-    skip = math.ceil(WARM_UP.total_seconds() / 3600 / step_hours)
-    errors: list[float] = []
-    for seg in segments:
-        air: float = float(seg.indoor[0])
-        mass: float = air
-        for i in range(len(seg.indoor) - 1):
-            new_air, new_mass = advance(
-                params, air, mass, seg.outdoor[i], seg.heat_kw[i], step_hours
-            )
-            air, mass = float(new_air), float(new_mass)
-            if i + 1 >= skip:
-                errors.append(air - float(seg.indoor[i + 1]))
-    return np.asarray(errors, dtype=float)
+    return _errors(params, segments, step_hours, bonus, max_power_kw)[0]
+
+
+def _clipped(value: float, bounds: tuple[float, float]) -> float:
+    return float(min(max(value, bounds[0]), bounds[1]))
 
 
 def _to_params(x: NDArray[np.float64]) -> ThermalParams:
-    values = {}
-    for name, value in zip(FIELDS, np.exp(x), strict=True):
-        low, high = BOUNDS[name]
-        values[name] = float(min(max(value, low), high))
-    return ThermalParams(**values)
+    return ThermalParams(
+        **{
+            name: _clipped(value, BOUNDS[name])
+            for name, value in zip(FIELDS, np.exp(x[: len(FIELDS)]), strict=True)
+        }
+    )
 
 
 def fit_params(
@@ -180,32 +279,70 @@ def fit_params(
     *,
     prior: ThermalParams | None = None,
     prior_weight: float = 0.0,
+    start_bonus: float | None = None,
+    max_power_kw: float = 1.8,
 ) -> FitResult:
     """Find the model that best follows the measured history.
 
     A house kept at a steady temperature says little about how much heat it
     stores. ``prior_weight`` (°C² per squared log unit) then keeps the values
     the history cannot tell near ``prior``.
+
+    With ``start_bonus`` the better COP at low output is learned too.
+    Without a prior the search starts from the present model and from the
+    default one, so a model that has gone astray does not hold the next one
+    back, and a model at its limits is refused.
     """
     hours = sum(len(s.indoor) for s in segments) * step_hours
     if not segments:
-        return FitResult(start, math.inf, 0.0, accepted=False)
+        return FitResult(start, math.inf, 0.0, False, start_bonus or 0.0)
+
+    def bonus_of(x: NDArray[np.float64]) -> float:
+        if start_bonus is None:
+            return 0.0
+        return _clipped(float(np.exp(x[-1])), BONUS_BOUNDS)
 
     def cost(x: NDArray[np.float64]) -> float:
-        errors = simulation_errors(_to_params(x), segments, step_hours)
-        return float(np.mean(errors**2)) if errors.size else math.inf
+        bonus = bonus_of(x)
+        air, slow = _errors(_to_params(x), segments, step_hours, bonus, max_power_kw)
+        if not air.size:
+            return math.inf
+        total = float(np.mean(air**2))
+        if start_bonus is not None:
+            total += BONUS_PRIOR * (bonus - DEFAULT_BONUS) ** 2
+        if slow.size:
+            total += float(np.mean(np.clip(slow, -STRUCTURE_CLIP, STRUCTURE_CLIP) ** 2))
+        return total
 
-    x0 = np.log([getattr(start, name) for name in FIELDS])
-    centre = np.log([getattr(prior or start, name) for name in FIELDS])
+    def guess(params: ThermalParams, bonus: float | None) -> NDArray[np.float64]:
+        values = [getattr(params, name) for name in FIELDS]
+        if bonus is not None:
+            values.append(max(bonus, BONUS_BOUNDS[0]))
+        return np.log(values)
+
+    centre = guess(prior or start, None)
 
     def objective(x: NDArray[np.float64]) -> float:
-        return cost(x) + prior_weight * float(np.sum((x - centre) ** 2))
+        pull = float(np.sum((x[: len(FIELDS)] - centre) ** 2))
+        return cost(x) + prior_weight * pull
 
-    best = nelder_mead(objective, x0, max_iterations=max_iterations)
-    params = _to_params(best)
-    rmse = math.sqrt(cost(best))
-    accepted = rmse <= MAX_RMSE and objective(best) <= objective(x0) + 1e-9
-    return FitResult(params, rmse, hours, accepted)
+    present = guess(start, start_bonus)
+    guesses = [present]
+    if prior is None and start != DEFAULT_PARAMS:
+        guesses.append(
+            guess(DEFAULT_PARAMS, None if start_bonus is None else DEFAULT_BONUS)
+        )
+    found = [nelder_mead(objective, x, max_iterations=max_iterations) for x in guesses]
+    best = min(found, key=objective)
+    params, bonus = _to_params(best), bonus_of(best)
+    errors = simulation_errors(params, segments, step_hours, bonus, max_power_kw)
+    rmse = math.sqrt(float(np.mean(errors**2))) if errors.size else math.inf
+    accepted = (
+        rmse <= MAX_RMSE
+        and (prior is not None or not at_bound(params))
+        and objective(best) <= objective(present) + 1e-9
+    )
+    return FitResult(params, rmse, hours, accepted, bonus)
 
 
 def nelder_mead(

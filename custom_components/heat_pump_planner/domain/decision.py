@@ -28,6 +28,7 @@ COMFORT_LOW: Final = 0.3
 LOWER_BELOW_TARGET: Final = 0.5
 SETPOINT_WAIT_S: Final = 1200
 SETPOINT_BAND: Final = 0.5
+MAX_TRIM_UP: Final = 2.0  # °C above the base setpoint
 
 
 class Action(StrEnum):
@@ -175,41 +176,46 @@ def setpoint_base(
     """Heat pump setpoint for an air temperature of ``aim``.
 
     The heat pump regulates on its own sensor, which shows ``offset`` °C
-    more than the room; half a degree is added so it does not stop short.
+    more than the room. Rounded to the nearest step: rounding up made the
+    room overshoot the plan and the heat pump stop and start.
     """
-    raw = aim + offset + 0.5
     step = step if step > 0 else 0.5
-    rounded = math.ceil(raw / step - 1e-9) * step
+    rounded = math.floor((aim + offset) / step + 0.5) * step
     return min(max(rounded, lowest), highest)
 
 
 def next_setpoint(
     *,
     base: float,
+    previous_base: float | None,
     current: float | None,
     running: bool,
     indoor: float | None,
     aim: float,
     lowest: float,
+    highest: float,
     since_change_s: float,
+    throttled: bool = False,
     step: float = 1.0,
     wait_s: float = SETPOINT_WAIT_S,
 ) -> float:
-    """Step the setpoint down while the room overshoots, back up when it cools.
+    """Trim the setpoint until the room follows the aim.
 
-    The heat pump then lowers its output itself instead of stopping and
-    starting. One step at a time, ``wait_s`` apart; far below the aim the
-    full setpoint returns at once.
+    Down while the room overshoots, so the heat pump lowers its output
+    itself instead of stopping and starting. Up when the room stays too cold
+    although the heat pump holds back (``throttled``): its own sensor then
+    reads too warm. One step at a time, ``wait_s`` apart. A new aim starts
+    over from its base.
     """
-    if not running or indoor is None or current is None:
+    if not running or indoor is None or current is None or base != previous_base:
         return base
-    waited = since_change_s >= wait_s
-    if indoor > aim + SETPOINT_BAND:
-        return max(current - step, lowest) if waited else current
-    if indoor < aim - 1.0 - SETPOINT_BAND:
-        return base
-    if indoor < aim - SETPOINT_BAND and current < base:
-        return min(current + step, base) if waited else current
-    if current < base:
+    if since_change_s < wait_s:
         return current
-    return base
+    if indoor > aim + SETPOINT_BAND:
+        return max(current - step, lowest)
+    if indoor < aim - SETPOINT_BAND:
+        if current < base:
+            return min(current + step, base)
+        if throttled:
+            return min(current + step, base + MAX_TRIM_UP, highest)
+    return current

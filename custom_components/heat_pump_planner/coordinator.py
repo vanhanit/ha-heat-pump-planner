@@ -37,6 +37,7 @@ from .const import (
     CONF_POWER,
     CONF_PREHEAT_HOURS,
     CONF_START_LOSS,
+    CONF_STRUCTURE,
     DEFAULT_OPTIONS,
     DOMAIN,
     DOOR_OPEN_LONG,
@@ -56,24 +57,28 @@ from .const import (
     SET_MINIMUM,
     SET_TARGET,
     SET_UPPER_MARGIN,
+    STRUCTURE_DOOR_WAIT,
+    STRUCTURE_FOLLOW_H,
     SUN_HOLD,
+    THROTTLED_SHARE,
 )
 from .controller import HeatPumpController, Notifier
-from .domain.cop import CopCurve
+from .domain.cop import CopCurve, heat_share
 from .domain.decision import (
     Action,
     Band,
     Decision,
+    Reason,
     Situation,
     decide,
     make_band,
     next_setpoint,
     setpoint_base,
 )
-from .domain.fit import fit_params, make_segments
+from .domain.fit import fit_params, lowest_power, make_segments
 from .domain.humidity import dew_point, humidity_floor
 from .domain.messages import decision_text, plan_text
-from .domain.planner import Limits, Machine, Plan, make_plan
+from .domain.planner import Limits, Machine, Mode, Plan, make_plan
 from .domain.thermal import advance
 from .domain.timeline import (
     corrected_outdoor,
@@ -109,6 +114,7 @@ class Snapshot:
     heat_price: float | None  # EUR per kWh of heat now
     running: bool
     observing: bool
+    saved: float | None = None  # EUR against a plain thermostat
     remembered: tuple[str, ...] = ()  # sensors shown by their last value
 
 
@@ -134,6 +140,9 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         self._sun_seen: datetime | None = None
         self._high_since: datetime | None = None
         self._low_since: datetime | None = None
+        self._limits: Limits | None = None
+        self._setpoint_base: float | None = None
+        self._door_seen: datetime | None = None
 
     @property
     def indoor_entities(self) -> tuple[str, ...]:
@@ -169,17 +178,28 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             self.conf[CONF_POWER],
             now - timedelta(days=FIT_DAYS),
             now,
+            self.conf.get(CONF_STRUCTURE),
         )
         segments = make_segments(rows, STEP, self.cop)
         result = await self.hass.async_add_executor_job(
-            fit_params, segments, memory.params, STEP / timedelta(hours=1)
+            lambda: fit_params(
+                segments,
+                memory.params,
+                STEP / timedelta(hours=1),
+                start_bonus=memory.part_load_bonus,
+                max_power_kw=float(self.conf[CONF_MAX_POWER]),
+            )
         )
+        lowest = lowest_power(segments, STEP)
+        if lowest is not None:
+            memory.lowest_power_kw = round(lowest, 3)
         memory.fit.at = now
         memory.fit.hours = round(result.hours, 1)
         memory.fit.rmse = None if math.isinf(result.rmse) else round(result.rmse, 3)
         memory.fit.accepted = result.accepted
         if result.accepted:
             memory.params = result.params
+            memory.part_load_bonus = round(result.part_load_bonus, 3)
             memory.fit.message = "ok"
             self._plan_dirty = True
         elif not segments:
@@ -237,6 +257,8 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         )
 
         running = self.controller.running
+        if self._door_open():
+            self._door_seen = now
         mass = self._update_mass(now, indoor, outdoor)
         await self._async_plan(now, indoor, mass, outdoor, plan_band, running)
         plan = self._plan
@@ -263,6 +285,8 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         decision = decide(situation)
         setpoint = self._setpoint(now, band, plan, indoor, running, comfort or preheat)
         observing = not s[SET_CONTROL]
+        price = self._price_now(now)
+        self._update_baseline(now, indoor, mass, outdoor, band.target, price, observing)
         p_text = (
             plan_text(plan, self.language, dt_util.get_default_time_zone())
             if plan
@@ -280,7 +304,6 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             self._act(now, decision, setpoint, running, since, d_text)
 
         cop = self.cop(outdoor) if outdoor is not None else None
-        price = self._price_now(now)
         return Snapshot(
             indoor=indoor,
             outdoor=outdoor,
@@ -298,6 +321,7 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             heat_price=None if price is None or not cop else price / cop,
             running=running,
             observing=observing,
+            saved=memory.baseline.saved,
             remembered=tuple(self._remembered),
         )
 
@@ -319,6 +343,11 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         hours = float(self.conf[CONF_PREHEAT_HOURS])
         return timedelta(0) < left < timedelta(hours=hours)
 
+    def _door_open(self) -> bool:
+        door = self.conf.get(CONF_DOOR)
+        state = self.hass.states.get(door) if door else None
+        return state is not None and state.state == STATE_ON
+
     def _door_open_long(self, now: datetime) -> bool:
         door = self.conf.get(CONF_DOOR)
         state = self.hass.states.get(door) if door else None
@@ -332,7 +361,56 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         watts = self.controller.power_w()
         if watts <= RUNNING_WATTS or outdoor is None:
             return 0.0
-        return watts / 1000 * self.cop(outdoor)
+        top = float(self.conf[CONF_MAX_POWER])
+        share = heat_share(watts / 1000 / top, self.store.memory.part_load_bonus)
+        return float(share) * top * self.cop(outdoor)
+
+    def _machine(self) -> Machine:
+        """Return the heat pump, with what was learned about its low output."""
+        memory = self.store.memory
+        top = float(self.conf[CONF_MAX_POWER])
+        share = float(self.conf[CONF_MIN_SHARE]) / 100
+        if memory.lowest_power_kw is not None:
+            learned = heat_share(memory.lowest_power_kw / top, memory.part_load_bonus)
+            share = min(share, float(learned))
+        return Machine(
+            cop=self.cop,
+            max_power_kw=top,
+            min_share=share,
+            part_load_bonus=memory.part_load_bonus,
+            start_loss=float(self.conf[CONF_START_LOSS]) / 100,
+            min_run_hours=max(1, round(float(self.conf[CONF_MIN_RUN]) / 60)),
+        )
+
+    def _update_baseline(
+        self,
+        now: datetime,
+        indoor: float | None,
+        mass: float | None,
+        outdoor: float | None,
+        target: float,
+        price: float | None,
+        observing: bool,
+    ) -> None:
+        """Count what a plain thermostat would have cost, while in control."""
+        memory = self.store.memory
+        if observing:
+            memory.baseline.pause()
+            return
+        if indoor is None or mass is None or outdoor is None or price is None:
+            return
+        memory.baseline.update(
+            now,
+            air=indoor,
+            mass=mass,
+            outdoor=outdoor,
+            target=target,
+            price=price,
+            power_kw=self.controller.power_w() / 1000,
+            params=memory.params,
+            machine=self._machine(),
+        )
+        self.store.save()
 
     def _update_mass(
         self, now: datetime, indoor: float | None, outdoor: float | None
@@ -350,6 +428,13 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         _, mass = advance(
             memory.params, indoor, memory.mass, outdoor, self._heat_kw(outdoor), hours
         )
+        measured = self._reading(self.conf.get(CONF_STRUCTURE), now)
+        draught = (
+            self._door_seen is not None and now - self._door_seen < STRUCTURE_DOOR_WAIT
+        )
+        if measured is not None and not draught:
+            follow = 1 - math.exp(-hours / STRUCTURE_FOLLOW_H)
+            mass = float(mass) + follow * (measured - float(mass))
         memory.mass, memory.mass_at = float(mass), now
         self.store.save()
         return memory.mass
@@ -376,13 +461,8 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
             lowest_hold=float(self.conf[CONF_AC_MIN_SETPOINT])
             - float(self.conf[CONF_AC_OFFSET]),
         )
-        machine = Machine(
-            cop=self.cop,
-            max_power_kw=float(self.conf[CONF_MAX_POWER]),
-            min_share=float(self.conf[CONF_MIN_SHARE]) / 100,
-            start_loss=float(self.conf[CONF_START_LOSS]) / 100,
-            min_run_hours=max(1, round(float(self.conf[CONF_MIN_RUN]) / 60)),
-        )
+        self._limits = limits
+        machine = self._machine()
         ran = (
             (now - memory.last_change).total_seconds() / 3600
             if running and memory.last_change
@@ -412,8 +492,15 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         running: bool,
         comfort: bool,
     ) -> float:
-        peak = plan.run_peak if plan else None
-        aim = band.upper if comfort or peak is None else min(peak, band.upper)
+        # The same aim the plan reckons with in this hour. While the plan is
+        # off (minimum run time, a rule heating) the lowest output is enough.
+        if comfort:
+            aim = band.upper
+        elif plan is None or self._limits is None or plan.mode_now is None:
+            aim = band.target
+        else:
+            mode = plan.mode_now
+            aim = self._limits.aim(mode if mode is not Mode.OFF else Mode.FLOOR)
         lowest = float(self.conf[CONF_AC_MIN_SETPOINT])
         highest = self.controller.climate_attr("max_temp") or MAX_SETPOINT
         step = self.controller.climate_attr("target_temp_step") or 0.5
@@ -422,8 +509,15 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         )
         changed = self.store.memory.setpoint_changed
         current = self.controller.climate_attr("temperature")
+        previous, self._setpoint_base = self._setpoint_base, base
+        throttled = self.controller.power_w() < (
+            THROTTLED_SHARE * float(self.conf[CONF_MAX_POWER]) * 1000
+        )
         return next_setpoint(
             base=base,
+            previous_base=previous,
+            highest=float(highest),
+            throttled=throttled,
             current=float(current) if isinstance(current, int | float) else None,
             running=running,
             indoor=indoor,
@@ -453,7 +547,9 @@ class PlannerCoordinator(BaseCoordinator[Snapshot]):
         job: Coroutine[Any, Any, Any] | None = None
         if decision.action is Action.HEAT and not running and guard:
             job = controller.async_start(setpoint, level, text)
-        elif decision.action is Action.HEAT and running:
+        elif running and (
+            decision.action is Action.HEAT or decision.reason is Reason.MIN_RUN
+        ):
             current = controller.climate_attr("temperature")
             if not isinstance(current, int | float) or float(current) != setpoint:
                 job = controller.async_set_setpoint(setpoint)

@@ -11,6 +11,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_SETTINGS, DOMAIN, STORAGE_VERSION
+from .domain.baseline import Baseline
+from .domain.fit import DEFAULT_BONUS, at_bound
 from .domain.thermal import DEFAULT_PARAMS, ThermalParams
 from .domain.thermostat import Thermostat
 
@@ -49,6 +51,21 @@ def _thermostats(value: Any) -> dict[str, Thermostat]:
     return result
 
 
+def _baseline(value: Any) -> Baseline:
+    if not isinstance(value, dict):
+        return Baseline()
+    try:
+        return Baseline(
+            **{
+                **value,
+                "at": _time(value.get("at")),
+                "since": _time(value.get("since")),
+            }
+        )
+    except TypeError:
+        return Baseline()
+
+
 @dataclass(slots=True)
 class FitInfo:
     """When and how well the model was last learned."""
@@ -66,7 +83,10 @@ class Memory:
 
     settings: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_SETTINGS))
     params: ThermalParams = DEFAULT_PARAMS
+    part_load_bonus: float = DEFAULT_BONUS  # learned with the model
+    lowest_power_kw: float | None = None  # learned; None: use the option
     fit: FitInfo = field(default_factory=FitInfo)
+    baseline: Baseline = field(default_factory=Baseline)
     mass: float | None = None  # estimated structure temperature
     mass_at: datetime | None = None
     last_change: datetime | None = None  # last start or stop
@@ -84,10 +104,16 @@ class Memory:
             settings["arrival"] = settings["arrival"].isoformat()
         fit = asdict(self.fit)
         fit["at"] = self.fit.at.isoformat() if self.fit.at else None
+        baseline = asdict(self.baseline)
+        for key in ("at", "since"):
+            baseline[key] = baseline[key].isoformat() if baseline[key] else None
         return {
             "settings": settings,
             "params": asdict(self.params),
+            "part_load_bonus": self.part_load_bonus,
+            "lowest_power_kw": self.lowest_power_kw,
             "fit": fit,
+            "baseline": baseline,
             "mass": self.mass,
             "mass_at": self.mass_at.isoformat() if self.mass_at else None,
             "last_change": self.last_change.isoformat() if self.last_change else None,
@@ -119,6 +145,8 @@ class Memory:
             params = ThermalParams(**data["params"])
         except (KeyError, TypeError, ValueError):
             params = default_params
+        if at_bound(params):  # learned before such models were refused
+            params = default_params
         fit_data = dict(data.get("fit") or {})
         fit = FitInfo(
             at=_time(fit_data.get("at")),
@@ -128,10 +156,16 @@ class Memory:
             message=str(fit_data.get("message") or ""),
         )
         mass = data.get("mass")
+        bonus, lowest = data.get("part_load_bonus"), data.get("lowest_power_kw")
         return cls(
             settings=settings,
             params=params,
+            part_load_bonus=float(bonus)
+            if isinstance(bonus, int | float)
+            else DEFAULT_BONUS,
+            lowest_power_kw=float(lowest) if isinstance(lowest, int | float) else None,
             fit=fit,
+            baseline=_baseline(data.get("baseline")),
             mass=float(mass) if isinstance(mass, int | float) else None,
             mass_at=_time(data.get("mass_at")),
             last_change=_time(data.get("last_change")),

@@ -60,10 +60,10 @@ def test_read_prices_in_cents_with_forecast() -> None:
     assert slots[0].price == pytest.approx(0.10)
     assert not slots[95].forecast
     assert slots[95].price == pytest.approx(0.1095)
-    # predicted 20 and 10 c, pulled a quarter towards their mean of 15 c
+    # predicted prices are used as they are
     assert slots[96].forecast
-    assert slots[96].price == pytest.approx(0.1875)
-    assert slots[97].price == pytest.approx(0.1125)
+    assert slots[96].price == pytest.approx(0.20)
+    assert slots[97].price == pytest.approx(0.10)
 
 
 def test_price_scale() -> None:
