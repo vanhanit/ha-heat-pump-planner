@@ -107,6 +107,11 @@ static constexpr float SPEED_STEP = 5.0f;
 static constexpr uint32_t SPEED_WATCH_S = 20 * 60;
 static constexpr float SPEED_WARMING = 1.0f;  // °C in that time: the speed is enough
 
+// The heat pump goes to 50 RPS when it starts. With a lower limit it does not start at all,
+// and gives no alarm (measured 2026-12-24 with 30 and 35). So a start goes before every limit.
+static constexpr float START_SPEED = 50.0f;
+static constexpr uint32_t START_S = 5 * 60;
+
 inline float speed_limit(float outdoor, float mild, float full, int steps_behind = 0) {
   if (std::isnan(full))
     return NAN;
@@ -137,6 +142,14 @@ inline Command command(const Output &out, int status) {
 class Rules {
  public:
   Output step(const Inputs &in, const Limits &l, const Strategy &s) {
+    if (in.status != STATUS_HEATING) {
+      this->heating_ = false;
+    } else if (!this->heating_) {
+      this->heating_ = true;
+      // After a restart of the ESP it is not a start of the heat pump.
+      this->heating_s_ = this->started_ ? in.uptime_s : in.uptime_s - START_S;
+    }
+    this->starting_ = !this->heating_ || in.uptime_s - this->heating_s_ < START_S;
     if (!this->started_) {
       // After a restart carry on with what the heat pump is doing.
       this->started_ = true;
@@ -186,6 +199,9 @@ class Rules {
   // How many times the speed limit has been raised because the tank stays cold.
   int steps_behind() const { return this->steps_behind_; }
 
+  // The compressor stands still, defrosts, or has not heated for long since then.
+  bool starting() const { return this->starting_; }
+
  protected:
   // The house or a shower takes more than the limit gives: the tank stays in its lower half
   // and does not get warmer. Tap water comes before COP, so allow more speed step by step,
@@ -228,6 +244,9 @@ class Rules {
   bool store_{false};
   float last_target_{1000.0f};
   uint32_t changed_s_{0};
+  bool heating_{false};
+  bool starting_{true};
+  uint32_t heating_s_{0};
   bool watching_{false};
   bool settled_{false};
   uint32_t watch_s_{0};

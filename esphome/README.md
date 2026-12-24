@@ -34,6 +34,9 @@ pump alarms. Nothing on the ESP can prevent that; keep a second heat source on.
   up, and 2.5 RPS more per degree below. When a charge leaves the tank in its lower half
   for 40 minutes and it warms less than 1 °C in 20 minutes, the limit rises by 5 RPS, and
   again every 20 minutes, up to `full`. A defrost starts the count over. Call it from the YAML that writes 1002.
+  While the compressor stands still, defrosts, and for the first 5 minutes of heating after
+  that, the limit is at least 50 RPS, also when `full` is lower: the heat pump does not start
+  with 30 or 35, and gives no alarm.
   On the real one 24 to 45 RPS gave a COP of 2.7 to 2.8, and 60 to 70 RPS 2.3.
 
 With `enable` off it calculates and shows everything but writes nothing. With it on,

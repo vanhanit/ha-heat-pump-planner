@@ -63,7 +63,8 @@ class TankController : public PollingComponent {
 
   // Highest compressor speed now, for the YAML that writes register 1002.
   float speed_limit(float mild, float full) const {
-    return tank_controller::speed_limit(this->outdoor_.get(), mild, full, this->rules_.steps_behind());
+    const float limit = tank_controller::speed_limit(this->outdoor_.get(), mild, full, this->rules_.steps_behind());
+    return this->rules_.starting() && limit < START_SPEED ? START_SPEED : limit;  // NaN stays NaN
   }
 
  protected:

@@ -97,6 +97,21 @@ static void speed_steps_stop_when_the_tank_warms() {
   }
   CHECK(highest == 2);
 }
+// 2026-12-24: with a limit of 30 RPS the heat pump did not start for 55 minutes.
+static void a_start_and_a_defrost_get_more_speed() {
+  Rules r; Limits l; Strategy none;
+  auto starting = [&](uint32_t minute, int status) { r.step(at(minute * 60, 43, T0, 6, status), l, none); return r.starting(); };
+  CHECK(r.starting());
+  CHECK(starting(0, 2) && starting(60, 2));  // for as long as it stands still
+  CHECK(starting(61, STATUS_HEATING) && starting(65, STATUS_HEATING) && !starting(66, STATUS_HEATING));
+  CHECK(starting(90, STATUS_DEFROST) && starting(100, STATUS_HEATING) && !starting(105, STATUS_HEATING));
+  CHECK(starting(120, 0) && starting(121, -1));  // not known: allow a start
+}
+static void an_esp_restart_is_not_a_start() {
+  Rules r; Limits l; Strategy none;
+  r.step(at(0, 43, T0, 6, STATUS_HEATING), l, none);
+  CHECK(!r.starting());
+}
 static void restart_carries_on() {
   Rules r; Limits l; Strategy none;
   CHECK(r.step(at(0, 47, T0, 6, STATUS_HEATING), l, none).run);
@@ -148,7 +163,7 @@ static void two_weeks_alone() {
 }
 int main() {
   lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); a_tank_that_stays_cold_gets_more_speed(); strategy_refuses_nonsense(); local_rules_start_and_stop();
-  speed_steps_stop_when_the_tank_warms(); restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
+  a_start_and_a_defrost_get_more_speed(); an_esp_restart_is_not_a_start(); speed_steps_stop_when_the_tank_warms(); restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");
 }
