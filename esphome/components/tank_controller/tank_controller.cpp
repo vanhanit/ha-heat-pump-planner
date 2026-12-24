@@ -6,7 +6,6 @@ namespace esphome::tank_controller {
 
 static const char *const TAG = "tank_controller";
 static constexpr uint32_t STALE_MS = 10 * 60 * 1000;
-static constexpr uint32_t BOOT_WAIT_MS = 60 * 1000;     // for the first sensor values
 static constexpr uint32_t SAVE_MS = 60 * 60 * 1000;     // spare the flash
 static constexpr uint32_t CONFIRM_MS = 4 * 60 * 1000;   // the registers reset after 5 min
 static constexpr uint16_t REG_START = 1000;

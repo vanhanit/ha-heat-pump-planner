@@ -7,10 +7,13 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "esphome/core/component.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/preferences.h"
 #include "rules.h"
 
 namespace esphome::tank_controller {
+
+static constexpr uint32_t BOOT_WAIT_MS = 60 * 1000;  // for the first sensor values
 
 // A sensor's value, NaN once it has not reported for a while. A Modbus sensor
 // keeps its last state for ever when the bus is silent.
@@ -61,8 +64,11 @@ class TankController : public PollingComponent {
     this->apply_strategy_(start, step_minutes, std::vector<float>(targets.begin(), targets.end()));
   }
 
-  // Highest compressor speed now, for the YAML that writes register 1002.
+  // Highest compressor speed now, for the YAML that writes register 1002. NaN right after
+  // a restart: the register keeps its value for 5 minutes, and `full` would be a speed peak.
   float speed_limit(float mild, float full) const {
+    if (millis() < BOOT_WAIT_MS && millis_64() < BOOT_WAIT_MS && std::isnan(this->outdoor_.get()))
+      return NAN;
     const float limit = tank_controller::speed_limit(this->outdoor_.get(), mild, full, this->rules_.steps_behind());
     return this->rules_.starting() && limit < START_SPEED ? START_SPEED : limit;  // NaN stays NaN
   }
