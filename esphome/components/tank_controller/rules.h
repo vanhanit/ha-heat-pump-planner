@@ -205,13 +205,13 @@ class Rules {
  protected:
   // The house or a shower takes more than the limit gives: the tank stays in its lower half
   // and does not get warmer. Tap water comes before COP, so allow more speed step by step,
-  // and keep it until the tank is nearly warm or the charge stops. A defrost cools the tank
-  // without being a lack of speed, so the watch starts over after it.
+  // and keep it until the tank is nearly warm or the charge stops. A defrost or a
+  // compressor that stands still is not a lack of speed, so the watch starts over after it.
   void follow_(const Inputs &in, float target, const Limits &l) {
     if (!this->run_ || std::isnan(in.tank) || in.tank >= target - 1.0f) {
       this->steps_behind_ = 0;
       this->watching_ = false;
-    } else if (in.status == STATUS_DEFROST || in.tank >= target - l.start_below / 2) {
+    } else if (in.status != STATUS_HEATING || in.tank >= target - l.start_below / 2) {
       this->watching_ = false;
     } else if (!this->watching_) {
       this->watching_ = true;
