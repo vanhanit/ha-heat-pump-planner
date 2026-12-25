@@ -107,6 +107,35 @@ static void a_start_and_a_defrost_get_more_speed() {
   CHECK(starting(90, STATUS_DEFROST) && starting(100, STATUS_HEATING) && !starting(105, STATUS_HEATING));
   CHECK(starting(120, 0) && starting(121, -1));  // not known: allow a start
 }
+static void a_stop_by_the_heat_pump_ends_the_charge() {
+  Limits l; Strategy none;  // target 48, starts at 44
+  auto after = [&](std::vector<int> statuses, float tank, const Strategy &plan) {
+    Rules r;
+    uint32_t t = 0;
+    r.step(at(t, 43, T0, 6, 1), l, none);
+    bool run = false;
+    for (int status : statuses)
+      run = r.step(at(t += 60, tank, T0, 6, status), l, plan).run;
+    return run;
+  };
+  CHECK(!after({3, 4, 3, 0}, 46, none));  // the setpoint was passed after a defrost
+  CHECK(!after({3, 4, 0}, 46, none));
+  CHECK(!after({3, -1, 0}, 46, none));
+  CHECK(after({3, 4, 3}, 46, none));
+  CHECK(after({3, -1}, 46, none));  // not known
+  CHECK(after({0, 1, 2}, 46, none));  // has not started yet
+  CHECK(after({3, 0}, 43.5f, none));  // cold: goes on asking
+  CHECK(after({3, 7}, 46, none) && after({3, 6}, 46, none));  // an alarm is not a finished charge
+  Strategy hot;
+  CHECK(hot.set(T0, 60, {52}));
+  CHECK(after({3, 0}, 49, hot) && !after({3, 0}, 51.5f, hot));
+  Rules r;
+  CHECK(r.step(at(0, 43), l, none).run);
+  r.step(at(60, 46, T0, 6, STATUS_HEATING), l, none);
+  CHECK(!r.step(at(120, 46, T0, 6, 0), l, none).run);
+  CHECK(!r.step(at(180, 43, T0, 6, 2), l, none).run);  // minimum pause
+  CHECK(r.step(at(120 + MIN_OFF_S, 43, T0, 6, 2), l, none).run);
+}
 static void a_tank_that_warms_fast_gets_less_speed() {
   Rules r; Limits l; Strategy none;  // target 48, lower half below 46
   auto step = [&](uint32_t minute, float tank, int status = STATUS_HEATING) {
@@ -188,7 +217,7 @@ static void two_weeks_alone() {
 }
 int main() {
   lowest_follows_the_outdoor_temperature(); adjust_moves_the_whole_line(); speed_is_limited_only_in_mild_weather(); a_tank_that_stays_cold_gets_more_speed(); strategy_refuses_nonsense(); local_rules_start_and_stop();
-  a_start_and_a_defrost_get_more_speed(); a_tank_that_warms_fast_gets_less_speed(); a_heat_pump_that_does_not_start_is_not_behind(); an_esp_restart_is_not_a_start(); speed_steps_stop_when_the_tank_warms(); restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
+  a_start_and_a_defrost_get_more_speed(); a_stop_by_the_heat_pump_ends_the_charge(); a_tank_that_warms_fast_gets_less_speed(); a_heat_pump_that_does_not_start_is_not_behind(); an_esp_restart_is_not_a_start(); speed_steps_stop_when_the_tank_warms(); restart_carries_on(); the_pump_may_run_while_the_compressor_rests(); plan_stores_rests_and_ends_in_the_rules(); a_plan_cannot_go_below_what_the_cold_needs();
   no_clock_uses_the_rules(); lost_sensor_heats_but_a_hot_supply_stops(); two_weeks_alone();
   std::puts("ok");
 }

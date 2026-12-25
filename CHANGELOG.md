@@ -6,6 +6,7 @@
 - `esphome/`: the compressor limit is at least 50 RPS until the heat pump has heated for 5 minutes. It did not start with a limit of 30.
 - `esphome/`: the raised compressor limit goes down again step by step when the tank warms fast.
 - `esphome/`: no compressor limit is written in the first minute after a restart until the outdoor temperature is read. It gave a short speed peak.
+- `esphome/`: a charge is over when the heat pump stops itself and the tank is warm enough. Before, it asked for heat again at once.
 
 ## 0.4.0
 

@@ -23,6 +23,7 @@ static constexpr float STORE_START = 1.0f;    // a raised target starts a charge
 static constexpr uint32_t MIN_RUN_S = 15 * 60;
 static constexpr uint32_t MIN_OFF_S = 10 * 60;
 
+static constexpr int STATUS_WAITING = 2;  // 0 to 2: off, but free to start
 static constexpr int STATUS_HEATING = 3;
 static constexpr int STATUS_DEFROST = 4;
 
@@ -190,6 +191,7 @@ class Rules {
       if (in.tank <= out.target - below && this->may_start_(in.uptime_s))
         this->switch_(true, in.uptime_s);
     }
+    this->finish_(in, out.target, low, l);
     this->follow_(in, out.target, l);
     this->last_target_ = out.target;
     out.run = this->run_;
@@ -204,6 +206,20 @@ class Rules {
   bool starting() const { return this->starting_; }
 
  protected:
+  // The EcoLogic S ends a charge itself when the supply gets 5 °C over the setpoint, as after
+  // a defrost. A tank that is warm enough then rests. Asking on would start it again within
+  // minutes, and look like a heat pump that does not start. A cold tank, a block or an alarm
+  // still asks for heat.
+  void finish_(const Inputs &in, float target, float low, const Limits &l) {
+    if (in.status < 0)
+      return;  // not known
+    const bool runs = in.status == STATUS_HEATING || in.status == STATUS_DEFROST;
+    const bool stopped = this->ran_ && !runs && in.status <= STATUS_WAITING;
+    this->ran_ = runs;
+    const float below = target > low + 0.05f ? STORE_START : l.start_below;
+    if (stopped && this->run_ && in.tank > target - below)  // false for NaN
+      this->switch_(false, in.uptime_s);
+  }
   // Balance the speed with what the house takes. A tank that stays in its lower half and does
   // not get warmer needs more: tap water comes before COP. One that warms fast needs less.
   // One step at a time, never below the limit without steps, and none when the tank is
@@ -251,6 +267,7 @@ class Rules {
   bool store_{false};
   float last_target_{1000.0f};
   uint32_t changed_s_{0};
+  bool ran_{false};
   bool heating_{false};
   bool starting_{true};
   uint32_t heating_s_{0};

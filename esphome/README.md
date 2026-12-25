@@ -28,6 +28,7 @@ pump alarms. Nothing on the ESP can prevent that; keep a second heat source on.
   only the lowest temperature is kept.
 - Charging starts `start_below` under the target (1 °C under when a strategy
   raises it) and stops `stop_above` over it. At least 15 min on and 10 min off.
+  When the heat pump itself stops and the tank is above the start temperature, the charge is over.
   It is never stopped in a defrost. A supply of 63 °C stops it at once.
 - The supply setpoint is the tank target plus `supply_above`.
 - `id(tank_ctrl).speed_limit(mild, full)` gives a speed for register 1002: `mild` from 0 °C
